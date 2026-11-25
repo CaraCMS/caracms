@@ -70,7 +70,7 @@ describe('commit messages read back by parseMessage (Decision 5: the format is a
 	});
 
 	test('names with accents, a colon, a comma or an angle bracket are written safely and read back', () => {
-		const odd = { email: 'seán@example.com', name: 'Seán Óg: Main Street, Cork' };
+		const odd = { email: 'seán@example.com', name: 'Seán Óg: Main Street, Baile Éigin' };
 		const bracket = { email: 'bad@x.test', name: 'Mal <script>' };
 		const { headline, body } = draftMessage([
 			{ file: HOME, title: 'Home', editor: odd },

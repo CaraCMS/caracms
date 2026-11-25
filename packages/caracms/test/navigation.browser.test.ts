@@ -162,7 +162,7 @@ describe('navigation in the browser', { skip: browserSkip }, () => {
 
 	test('Verify 5: an empty collection\'s state on its own level, and an empty page inviting its first block', async () => {
 		const journal = join(site.root, 'content/journal');
-		const moved = ['a-new-home-for-caracms', 'notes-from-the-ridge', 'type-that-holds-its-lines'];
+		const moved = ['a-new-home-for-the-studio', 'notes-from-the-ridge', 'type-that-holds-its-lines'];
 		for (const name of moved) renameSync(join(journal, `${name}.json`), join(journal, `${name}.json.off`));
 		site.write('content/pages/blank.json', '{\n  "title": "Blank",\n  "blocks": []\n}\n');
 		try {

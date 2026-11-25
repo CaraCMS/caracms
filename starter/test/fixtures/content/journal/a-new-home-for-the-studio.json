@@ -1,15 +1,15 @@
 {
   "$schema": "../../schemas/journal.schema.json",
-  "title": "A new home for CaraCMS",
+  "title": "A new home for the studio",
   "date": "2025-03-14",
   "tags": ["studio"],
   "cover": { "key": "uploads/e4c45074933b/studio-window.jpg", "alt": "Morning light through the studio window", "w": 1920, "h": 1280 },
-  "excerpt": "We moved into the Old Mill in March. One big room, a long kitchen table and far fewer stairs.",
+  "excerpt": "We moved into the new studio in March. One big room, a long kitchen table and far fewer stairs.",
   "blocks": [
     {
       "type": "hero",
-      "heading": ["A new home", "For CaraCMS"],
-      "intro": "We moved into the Old Mill in March. Here is what changed.",
+      "heading": ["A new home", "For the studio"],
+      "intro": "We moved into the new studio in March. Here is what changed.",
       "buttons": [],
       "media": null,
       "layout": "left",

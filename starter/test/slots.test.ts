@@ -65,7 +65,7 @@ describe('the header and footer slots (Decision 16)', () => {
 		const footer = part(await render('pages', 'index', true), 'footer');
 		assert.match(footer, /<span data-cms-field="contact\.phone" data-cms-kind="text" contenteditable="plaintext-only" data-cms-source="settings">\+353 21 000 0000<\/span>/);
 		// Decision 10b: the address is drawn from a transformed value (trimmed lines), so it is never typed on the page.
-		assert.match(footer, /<address data-cms-field="contact\.address" data-cms-source="settings">4 Example Lane<br>Cork<br>Ireland<\/address>/);
+		assert.match(footer, /<address data-cms-field="contact\.address" data-cms-source="settings">4 Example Lane<br>Example Town<br>Ireland<\/address>/);
 		const email = /<a [^>]*data-cms-field="contact\.email"[^>]*>([\s\S]*?)<\/a>/.exec(footer);
 		assert.ok(email, 'the email is marked');
 		assert.match(email[0], /data-cms-source="settings"/);

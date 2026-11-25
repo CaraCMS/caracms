@@ -176,7 +176,7 @@ describe("the page component's settings (Acceptance 12)", () => {
 		title: 'Site Settings',
 		editors: ['aoife@example.com'],
 		brand: { name: 'CaraCMS', accent: '#1f3a2e', logo: { key: 'uploads/1fb083002e3a/mark.svg', w: 32, h: 32 } },
-		seo: { title: 'CaraCMS, a small design studio', description: 'Identities.', image: { key: 'uploads/3f9a1c07b2e4/harbour-wall.jpg', w: 4000, h: 2667 } },
+		seo: { title: 'Sample studio, a small design studio', description: 'Identities.', image: { key: 'uploads/3f9a1c07b2e4/harbour-wall.jpg', w: 4000, h: 2667 } },
 		googleTag: 'G-ABC123',
 		formRecipients: { contact: ['studio@example.com'] },
 		redirects: [{ from: '/old', to: '/new' }],
@@ -192,7 +192,7 @@ describe("the page component's settings (Acceptance 12)", () => {
 			logo: { kind: 'image', key: 'uploads/1fb083002e3a/mark.svg', alt: '', decorative: false, focal: null, position: null, w: 32, h: 32 },
 			icon: null,
 		});
-		assert.equal((settings.seo as { title: string }).title, 'CaraCMS, a small design studio');
+		assert.equal((settings.seo as { title: string }).title, 'Sample studio, a small design studio');
 		assert.equal((settings.seo as { description: string }).description, 'Identities.');
 		assert.equal((settings.seo as { image: { key: string } }).image.key, 'uploads/3f9a1c07b2e4/harbour-wall.jpg');
 		assert.deepEqual((settings.menu as { href: unknown }[]).map((m) => m.href), [{ href: '/about' }, null], 'links as render values');
@@ -201,7 +201,7 @@ describe("the page component's settings (Acceptance 12)", () => {
 
 	test("the site's name: the brand's, else seo.title, else \"Site\"", async () => {
 		const named = async (raw: unknown) => ((await settingsRenderData(site, source(JSON.stringify(raw)))).brand as { name: string }).name;
-		assert.equal(await named({ ...full, brand: { name: '  ' } }), 'CaraCMS, a small design studio');
+		assert.equal(await named({ ...full, brand: { name: '  ' } }), 'Sample studio, a small design studio');
 		assert.equal(await named({ ...full, brand: {}, seo: {} }), 'Site');
 		assert.equal(await named({ title: 'CaraCMS' }), 'Site', "the document's own title is never the site's name");
 	});

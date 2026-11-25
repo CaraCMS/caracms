@@ -638,7 +638,7 @@ describe('the chrome in the browser', { skip: browserSkip }, () => {
 		const over = await open(site);
 		await over.click(`${DOC} details.seo summary`);
 		const field = over.locator(`${DOC} details.seo input[data-path="title"]`);
-		await field.fill('CaraCMS: a small design and print studio on the quay in Cork, Ireland');
+		await field.fill('A sample studio: a small design and print studio on the old town quay');
 		await over.waitForSelector(`${DOC} details.seo [data-over]`);
 		await field.evaluate((el) => (el as HTMLElement).blur());
 		await settle(over);

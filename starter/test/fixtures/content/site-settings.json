@@ -8,7 +8,7 @@
     "logo": { "key": "uploads/1fb083002e3a/mark.svg", "w": 32, "h": 32 }
   },
   "seo": {
-    "title": "CaraCMS — a small design studio",
+    "title": "Sample studio — a small design studio",
     "description": "A small design studio in the hills, making brands, websites and print that hold together at every size.",
     "image": { "key": "uploads/e4c45074933b/studio-window.jpg", "w": 1920, "h": 1280 }
   },
@@ -29,7 +29,7 @@
   "contact": {
     "email": "studio@example.com",
     "phone": "+353 21 000 0000",
-    "address": "4 Example Lane\nCork\nIreland"
+    "address": "4 Example Lane\nExample Town\nIreland"
   },
   "socials": [
     {

@@ -337,7 +337,7 @@ describe('edit in context: live mode (Decision 14)', { skip: browserSkip }, () =
 		const { site } = live;
 		// Aoife edits the Footer: she holds its lock.
 		const a = await openAdmin(await signedIn(liveBrowser, site, AOIFE), site, '/admin/shared/footer');
-		await a.fill(`${DOC} [data-ff="address"] textarea`, 'Unit 5, The Old Mill');
+		await a.fill(`${DOC} [data-ff="address"] textarea`, '5 Example Lane');
 		await eventually(async () => (await keepState(a)) === 'kept', 15_000, 'Aoife: Kept');
 		// Ciarán, on Home, clicks the footer's address.
 		const c = await openAdmin(await signedIn(liveBrowser, site, CIARAN), site);

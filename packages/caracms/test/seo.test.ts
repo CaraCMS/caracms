@@ -25,11 +25,11 @@ describe("a page's seo (Acceptance 32)", () => {
 	});
 
 	test('setting the SEO title writes seo.title only; every other key keeps its text and position', () => {
-		const out = applyEdits(page, { ...read(page), seo: { title: 'Contact CaraCMS' } }, site);
-		assert.equal(out, page.replace('\n  ]\n}\n', '\n  ],\n  "seo": {\n    "title": "Contact CaraCMS"\n  }\n}\n'));
-		const again = applyEdits(out, { ...read(out), seo: { title: 'Contact CaraCMS', description: 'Write to the studio.' } }, site);
+		const out = applyEdits(page, { ...read(page), seo: { title: 'Contact the studio' } }, site);
+		assert.equal(out, page.replace('\n  ]\n}\n', '\n  ],\n  "seo": {\n    "title": "Contact the studio"\n  }\n}\n'));
+		const again = applyEdits(out, { ...read(out), seo: { title: 'Contact the studio', description: 'Write to the studio.' } }, site);
 		assert.ok(again.startsWith(page.slice(0, page.indexOf('\n  ]') + 4)), 'title and blocks untouched');
-		assert.match(again, /"seo": \{\n    "title": "Contact CaraCMS",\n    "description": "Write to the studio\."\n  \}/);
+		assert.match(again, /"seo": \{\n    "title": "Contact the studio",\n    "description": "Write to the studio\."\n  \}/);
 	});
 
 	test('clearing the last part removes seo, leaving the file as it was', () => {
@@ -79,10 +79,10 @@ describe("Site Settings' seo, googleTag and formRecipients (Decision 14)", () =>
 	test('absent from the edit: untouched; set: written after brand, each per key', () => {
 		assert.equal(applyKeyedEdits(file, doc(), settings), file);
 		const d = doc();
-		const out = applyKeyedEdits(file, { ...d, data: { ...d.data, googleTag: ' G-TEST000001 ', formRecipients: { contact: [' walker@example.com ', 'WALKER@example.com', 'not an address', ''] }, seo: { title: 'CaraCMS', description: 'A small design studio.' } } }, settings);
+		const out = applyKeyedEdits(file, { ...d, data: { ...d.data, googleTag: ' G-TEST000001 ', formRecipients: { contact: [' walker@example.com ', 'WALKER@example.com', 'not an address', ''] }, seo: { title: 'Sample studio', description: 'A small design studio.' } } }, settings);
 		assert.equal(
 			out,
-			'{\n  "title": "Site Settings",\n  "editors": ["niamh@example.com"],\n  "brand": {\n    "name": "CaraCMS",\n    "accent": "#8a3b2a"\n  },\n  "seo": {\n    "title": "CaraCMS",\n    "description": "A small design studio."\n  },\n  "googleTag": "G-TEST000001",\n  "formRecipients": {\n    "contact": ["walker@example.com", "not an address"]\n  }\n}\n',
+			'{\n  "title": "Site Settings",\n  "editors": ["niamh@example.com"],\n  "brand": {\n    "name": "CaraCMS",\n    "accent": "#8a3b2a"\n  },\n  "seo": {\n    "title": "Sample studio",\n    "description": "A small design studio."\n  },\n  "googleTag": "G-TEST000001",\n  "formRecipients": {\n    "contact": ["walker@example.com", "not an address"]\n  }\n}\n',
 		);
 		const parsed = parseAnyDocument(JSON.parse(out), site, settings) as SettingsDocument;
 		assert.deepEqual(parsed.data.formRecipients, { contact: ['walker@example.com', 'not an address'] }, 'stored trimmed, a duplicate dropped, an invalid one kept as typed');

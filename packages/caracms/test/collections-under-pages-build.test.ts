@@ -32,7 +32,7 @@ function astroBuild(at: string) {
 const htmlIn = (dir: string): string[] =>
 	existsSync(dir) ? readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? htmlIn(join(dir, n)) : n.endsWith('.html') ? [join(dir, n)] : [])) : [];
 const sitemapOf = (at: string) => readFileSync(join(at, 'dist/client/sitemap.xml'), 'utf8');
-const POSTS = ['a-new-home-for-caracms', 'notes-from-the-ridge', 'type-that-holds-its-lines'];
+const POSTS = ['a-new-home-for-the-studio', 'notes-from-the-ridge', 'type-that-holds-its-lines'];
 
 function edit(at: string, file: string, change: (text: string) => string) {
 	const path = join(at, file);

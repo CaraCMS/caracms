@@ -343,7 +343,7 @@ describe('the editor in the browser', { skip: browserSkip }, () => {
 	test('Decision 13: a caret on the page survives a re-render while focus is in the sidebar', async () => {
 		const page = await open('/admin/pages/contact');
 		// Put the caret in the desktop iframe's first plain text field: 5 characters into its
-		// last line (Contact's intro is two lines, "hello@…<br>+353 1 555 0142").
+		// last line (Contact's intro is two lines, "hello@…<br>+353 21 000 0000").
 		const placed = await page.evaluate(() => {
 			const doc = document.querySelector<HTMLIFrameElement>('iframe[data-width="1440"]')!.contentDocument!;
 			const field = doc.querySelector<HTMLElement>('[data-cms-block] [data-cms-kind="text"]')!;
@@ -368,7 +368,7 @@ describe('the editor in the browser', { skip: browserSkip }, () => {
 			const s = doc.getSelection()!;
 			return { inField: el.contains(s.anchorNode), node: s.anchorNode?.textContent, offset: s.anchorOffset, collapsed: s.isCollapsed };
 		}, placed);
-		assert.deepEqual(caret, { inField: true, node: '+353 1 555 0142 More.', offset: 5, collapsed: true });
+		assert.deepEqual(caret, { inField: true, node: '+353 21 000 0000 More.', offset: 5, collapsed: true });
 		await page.close();
 	});
 });

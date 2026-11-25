@@ -47,7 +47,7 @@ describe('the footer slot (Decision 16, the fixture\'s move)', () => {
 			const html = await render(read(collection, path), collection, false);
 			assert.equal(count(html, /class="band bg-dark footer-block/g), 1, `${collection}/${path}`);
 			assert.ok(html.indexOf('</main>') < html.indexOf('footer-block'), 'after the body');
-			assert.match(footerOf(html), /Unit 4, The Old Mill<br>Cork/);
+			assert.match(footerOf(html), /4 Example Lane<br>Example Town/);
 		}
 	});
 
@@ -73,7 +73,7 @@ describe('the footer slot (Decision 16, the fixture\'s move)', () => {
 		assert.match(footerOf(stale), /data-cms-source="shared\/footer"/);
 		assert.match(stale, /<!--cms-slot footer problem=missing pick=gone-->/);
 		const other = await render({ ...home(), frame: { footer: 'gone' } }, 'pages', false);
-		assert.match(footerOf(other), /Unit 4, The Old Mill/);
+		assert.match(footerOf(other), /4 Example Lane/);
 		assert.doesNotMatch(other, /cms-slot/);
 	});
 

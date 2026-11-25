@@ -20,7 +20,7 @@ describe('the title (Acceptance 29)', () => {
 	test('no seo: <document title> · <brand name>', () => assert.equal(headOf(input({})).title, 'About · CaraCMS'));
 	test("a page's seo.title is used as written", () => assert.equal(headOf(input({ document: page('About', { title: 'About the studio' }) })).title, 'About the studio'));
 	test("the home page: Site Settings' seo.title, then the brand name", () => {
-		assert.equal(headOf(input({ path: '/', document: page('Home'), settingsText: settings({ seo: { title: 'CaraCMS, a design studio' } }) })).title, 'CaraCMS, a design studio');
+		assert.equal(headOf(input({ path: '/', document: page('Home'), settingsText: settings({ seo: { title: 'Sample studio, a design studio' } }) })).title, 'Sample studio, a design studio');
 		assert.equal(headOf(input({ path: '/', document: page('Home') })).title, 'CaraCMS');
 		assert.equal(headOf(input({ path: '/', document: page('Home', { title: 'Own' }) })).title, 'Own');
 	});
@@ -38,14 +38,14 @@ describe('the title (Acceptance 29)', () => {
 		assert.equal(headOf(input({ titleSeparator: ' | ', settingsText: null })).title, 'About', 'no brand name: no separator');
 	});
 	test("titleFallback 'site' (M9): every page falls back as the home page does", () => {
-		const titled = settings({ seo: { title: 'CaraCMS, a design studio' } });
-		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled })).title, 'CaraCMS, a design studio', "Site Settings' seo.title");
-		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled, titleSeparator: ' | ' })).title, 'CaraCMS, a design studio', 'no separator');
+		const titled = settings({ seo: { title: 'Sample studio, a design studio' } });
+		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled })).title, 'Sample studio, a design studio', "Site Settings' seo.title");
+		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled, titleSeparator: ' | ' })).title, 'Sample studio, a design studio', 'no separator');
 		assert.equal(headOf(input({ titleFallback: 'site' })).title, 'CaraCMS', 'then the brand name');
 		assert.equal(headOf(input({ titleFallback: 'site', settingsText: null })).title, 'About', 'then the document title');
 		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled, document: page('About', { title: 'Own' }) })).title, 'Own', "the page's own seo.title first");
-		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled, listPage: 2, document: page('Journal') })).title, 'CaraCMS, a design studio — page 2', 'the paged-listing rule');
-		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled, path: null })).title, 'CaraCMS, a design studio', 'a preview without a path');
+		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled, listPage: 2, document: page('Journal') })).title, 'Sample studio, a design studio — page 2', 'the paged-listing rule');
+		assert.equal(headOf(input({ titleFallback: 'site', settingsText: titled, path: null })).title, 'Sample studio, a design studio', 'a preview without a path');
 		assert.equal(headOf(input({ titleFallback: 'page-and-brand' })).title, 'About · CaraCMS', "'page-and-brand': today's");
 	});
 	test("resolveSite: titleFallback defaults to 'page-and-brand', keeps 'site', and refuses anything else", () => {

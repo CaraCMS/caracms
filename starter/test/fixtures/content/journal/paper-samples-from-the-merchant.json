@@ -1,14 +1,14 @@
 {
   "$schema": "../../schemas/journal.schema.json",
-  "title": "Paper samples from Cork",
+  "title": "Paper samples from the merchant",
   "date": "2025-04-02",
   "tags": ["print", "field"],
   "cover": { "key": "uploads/a40fe31a6eeb/material-samples.png", "alt": "Paint swatches, fabric, stone and timber samples on marble", "w": 1200, "h": 1800 },
-  "excerpt": "A day at a paper merchant in Cork, and the three stocks we came home with.",
+  "excerpt": "A day at a paper merchant in town, and the three stocks we came home with.",
   "blocks": [
     {
       "type": "hero",
-      "heading": ["Paper samples", "From Cork"],
+      "heading": ["Paper samples", "From the merchant"],
       "intro": "A boot full of swatch books and a very patient merchant.",
       "layout": "left",
       "background": "dark"

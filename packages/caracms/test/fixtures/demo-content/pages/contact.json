@@ -5,7 +5,7 @@
     {
       "type": "hero",
       "heading": ["Say hello"],
-      "intro": "hello@example.com\n+353 1 555 0142",
+      "intro": "hello@example.com\n+353 21 000 0000",
       "layout": "centre",
       "background": "light"
     },
@@ -18,13 +18,13 @@
     {
       "type": "cta",
       "heading": ["Drop by", "For coffee"],
-      "text": "Unit 4, The Old Mill, Cork. Weekdays, nine to five.",
+      "text": "4 Example Lane, Example Town. Weekdays, nine to five.",
       "button": "Get directions",
       "background": "photo"
     }
   ],
   "seo": {
-    "title": "Contact CaraCMS",
-    "description": "Write to the studio, or drop by Unit 4, The Old Mill."
+    "title": "Contact the studio",
+    "description": "Write to the studio, or drop by 4 Example Lane."
   }
 }

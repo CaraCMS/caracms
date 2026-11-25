@@ -142,7 +142,7 @@ describe('the grid view in the browser', { skip: browserSkip }, () => {
 		const ridge = page.locator(`${jgrid} .card[data-doc="journal/a-loop-from-the-ridge"]`);
 		assert.equal(await ridge.locator('img.card-img').getAttribute('src'), 'https://image.mux.com/ridgeplayback123/thumbnail.webp?width=320&height=240&fit_mode=crop&time=2');
 		assert.equal(await ridge.locator('.pbadge').textContent(), '0:14');
-		assert.equal(await page.locator(`${jgrid} .card[data-doc="journal/a-new-home-for-caracms"] .tcard`).count(), 1, 'no image in any block: a text card');
+		assert.equal(await page.locator(`${jgrid} .card[data-doc="journal/a-new-home-for-the-studio"] .tcard`).count(), 1, 'no image in any block: a text card');
 		assert.match((await press.locator('.card-c').textContent())!, /^Edited /);
 		const jbox = await press.locator('.ph').boundingBox();
 		assert.ok(jbox && Math.abs(jbox.width / jbox.height - 4 / 3) < 0.02, '4:3');

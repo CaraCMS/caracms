@@ -1511,7 +1511,7 @@ function emptyCase(name) {
 function freshContent() {
   const C = {
     home: { id: 'home', kind: 'page', title: 'Home', url: '/', blocks: [
-      { id: 'hero', type: 'hero', lines: ['Building a better mousetrap', 'For You'], phone: null, intro: "A small Cork studio making identities, sites and the odd book for people who'd rather be making things.", media: libVal('studio-floor.jpg', { alt: 'The studio floor: a long table, plan chests and the risograph' }), buttons: [{ label: 'See the work', link: { doc: 'work' }, style: 'Primary' }], layout: 'Tall, text left' },
+      { id: 'hero', type: 'hero', lines: ['Building a better mousetrap', 'For You'], phone: null, intro: "A small town studio making identities, sites and the odd book for people who'd rather be making things.", media: libVal('studio-floor.jpg', { alt: 'The studio floor: a long table, plan chests and the risograph' }), buttons: [{ label: 'See the work', link: { doc: 'work' }, style: 'Primary' }], layout: 'Tall, text left' },
       { id: 'tm', type: 'textmedia', heading: 'A small studio with a long memory.', body: "<p>We make identities, sites and the odd book for people who'd rather be making things.</p><p>Twelve years, four people, one very old <a href=\"/services/print\">risograph</a>.</p>", media: libVal('riso-room.jpg', { alt: 'Prints drying on a line above the risograph' }), side: 'Image left' },
       { id: 'cta', type: 'cta', lines: ['Worried?', 'Why Wait?'], phone: null, text: 'Bring it over half-built. We like the messy middle.', btn: 'Start a project', href: '/contact' },
       { id: 'cases', type: 'cases', heading: 'Selected work', show: 'Featured', count: 6 },
@@ -1544,23 +1544,23 @@ function freshContent() {
       { id: 'wk-footer', type: 'footer', shared: 'footer' },
     ] },
     contact: { id: 'contact', kind: 'page', title: 'Contact', url: '/contact', blocks: [
-      { id: 'ct-head', type: 'pagehead', lines: ['Come In,', 'Say Hello'], phone: null, text: 'Unit 4, The Quay, Cork. The kettle is usually on.' },
+      { id: 'ct-head', type: 'pagehead', lines: ['Come In,', 'Say Hello'], phone: null, text: '4 Example Lane, Example Town. The kettle is usually on.' },
       { id: 'ct-form', type: 'form', heading: 'Tell us about it', intro: 'A line or two is plenty. We answer within two working days, and never add you to a list.', form: 'contact' },
       { id: 'ct-footer', type: 'footer', shared: 'footer' },
     ] },
-    footer: { id: 'footer', kind: 'shared', type: 'footer', title: 'Footer', usedOn: ['Home', 'About', 'Work', 'Contact'], f: { address: 'Unit 4, The Quay, Cork', email: 'hello@example.com', links: [{ label: 'Instagram', link: { url: 'https://instagram.com/example' } }, { label: 'Are.na', link: { url: 'https://are.na/example' } }, { label: 'Visit the studio', link: { doc: 'contact' } }] } },
+    footer: { id: 'footer', kind: 'shared', type: 'footer', title: 'Footer', usedOn: ['Home', 'About', 'Work', 'Contact'], f: { address: '4 Example Lane, Example Town', email: 'hello@example.com', links: [{ label: 'Instagram', link: { url: 'https://instagram.com/example' } }, { label: 'Are.na', link: { url: 'https://are.na/example' } }, { label: 'Visit the studio', link: { doc: 'contact' } }] } },
     'cta-shared': { id: 'cta-shared', kind: 'shared', type: 'cta', title: 'Call to action', usedOn: ['Work', 'High-street coffee roaster', 'Kitchen pottery', 'Tiny publisher', 'Weekend bike shop', 'Oak furniture maker'], f: { lines: ['Got Something', 'Half-Built?'], phone: null, text: 'Bring it over. We like the messy middle.', btn: 'Start a project' } },
     settings: { id: 'settings', kind: 'settings', title: 'Site Settings' },
   };
   const h = makeCase(11);
   Object.assign(h.f, {
     lines: ['High-street', 'Coffee'], client: 'High-street coffee roaster', year: 2024, launched: '2024-03-14', sector: 'Food and drink', featured: true,
-    summary: 'A full identity for a Cork roastery: name, logotype, packaging system and a very patient set of window signs. We worked from the harbour wall outward.',
+    summary: 'A full identity for a local roastery: name, logotype, packaging system and a very patient set of window signs. We worked from the harbour wall outward.',
     cover: libVal('harbour-shopfront.jpg', { alt: 'The coffee shopfront at dusk, with the new window signs lit', focal: [0.62, 0.55] }),
     body: '<p>The roaster started as a cart on the quay, and the owners wanted the shop to feel like it had always been there.</p><h2>From the ferry signs</h2><p>We drew the letters from the old ferry signs on the quay and printed the first bags on our own risograph.</p><h3>What we made</h3><ul><li>A name, a logotype and a stamp</li><li>Bags, cups and a packaging system</li><li>Seven window signs, painted by hand</li></ul><p>The shop opened in March. <a href="/work/kitchen-pottery">Kitchen pottery</a> made the cups; the beans are at <a href="https://example.com">example.com</a>.</p>',
     credits: [{ role: 'Identity', name: 'Aoife' }, { role: 'Photography', name: 'Dara' }, { role: 'Print', name: 'Riso printer' }],
     related: [{ doc: 'cs-14' }, { doc: 'cs-12' }, { doc: 'cs-0' }],
-    seoTitle: 'High-street coffee roaster: a roastery identity | CaraCMS', seoDesc: 'Name, logotype, packaging and signs for a Cork coffee roaster.',
+    seoTitle: 'High-street coffee roaster: a roastery identity | CaraCMS', seoDesc: 'Name, logotype, packaging and signs for a local coffee roaster.',
   });
   C[HARBOUR] = h;
   return C;
@@ -2013,7 +2013,7 @@ R.form = (b) => {
   const body = f ? `<div class="f">${f.fields.map(fld).join('')}<div class="ff wide f-end"><span class="ts"><span class="tsb"></span>Success!<em>Cloudflare</em></span><span class="s-btn">Send</span></div></div>` : '';
   return `<section class="b-form" data-block="${b.id}"><div class="b-form-in"><h2 data-field="heading" data-kind="text" data-single>${esc(b.heading)}</h2>${b.intro ? `<p class="b-form-intro" data-field="intro" data-kind="text">${br(b.intro)}</p>` : ''}</div><div data-field="form">${body}</div></section>`;
 };
-R.faq = (b) => `<section class="b-faq" data-block="${b.id}"><h2>Questions</h2><div>How long does an identity take?</div><div>Do you work outside Cork?</div><div>Can we print with you?</div></section>`;
+R.faq = (b) => `<section class="b-faq" data-block="${b.id}"><h2>Questions</h2><div>How long does an identity take?</div><div>Do you work outside town?</div><div>Can we print with you?</div></section>`;
 R.footer = (b, Cc) => { const f = Cc.footer.f; return `<footer class="b-foot" data-block="${b.id}"><div><b style="letter-spacing:.26em">CARACMS</b><p data-field="address">${br(f.address)}</p></div><div>Work<br>About<br>Journal</div><div data-field="links">${f.links.filter((l) => l.label.trim()).map((l) => esc(l.label)).join('<br>')}</div><div data-field="email">${esc(f.email)}</div></footer>`; };
 const navHTML = (id) => `<header class="s-nav"><span class="s-word">CARACMS</span><nav class="s-links">${['Work', 'About', 'Journal', 'Contact'].map((n) => `<a class="${id === n.toLowerCase() || C?.[id]?.parent === n.toLowerCase() || (id.startsWith('cs-') && n === 'Work') ? 'on' : ''}">${n}</a>`).join('')}</nav><span class="s-burger"></span></header>`;
 
@@ -2088,7 +2088,7 @@ function baseState(keep = {}) {
     focalOpen: null, frameOpen: null, frameT: null, altAsk: null, altFrom: null, slotUp: null, slotRefused: null, dropOver: null,
     brandMedia: { logo: libVal('mark.svg'), icon: null,
       /* M6: Site Settings' publish-time keys (seo, googleTag; formRecipients is S.rcpt). They sit with the brand only so the mockup has one settings object */
-      seoTitle: 'CaraCMS, a design studio in Cork', seoDesc: 'Identities, websites and short print runs, made at a long table on the quay, Cork.', seoImage: libVal('long-table.jpg', { focal: [0.5, 0.62] }), googleTag: 'G-8XK2M4QZ1P' },
+      seoTitle: 'Sample studio, a small design studio', seoDesc: 'Identities, websites and short print runs, made at a long table on the quay.', seoImage: libVal('long-table.jpg', { focal: [0.5, 0.62] }), googleTag: 'G-8XK2M4QZ1P' },
     /* M6: the inbox (S.sub is the one open in the stage), the page's Search and sharing group, the form recipients */
     subs: SUBS_SRC(), sub: null, subsOff: false, subsOlder: false, seoOpen: false,
     rcpt: { contact: ['niamh@example.com', 'studio@example.com'], workshop: [] }, rcptAdd: {}, rcptWhy: {},
@@ -3532,7 +3532,7 @@ const SITE_FIELDS = () => ({
     { heading: 'Studio', links: [{ label: 'About', link: { doc: 'about' } }, { label: 'Work', link: { doc: 'work' } }, { label: 'Contact', link: { doc: 'contact' } }] },
     { heading: 'Elsewhere', links: [{ label: 'Field notes', link: { url: '/journal' } }, { label: 'Visit', link: { url: '/visit' } }, { label: 'Privacy', link: { url: '/privacy' } }] },
   ],
-  contact: { email: 'studio@example.com', phone: '+353 21 000 0000', address: '4 Example Lane\nCork, Ireland' },
+  contact: { email: 'studio@example.com', phone: '+353 21 000 0000', address: '4 Example Lane\nExample Town, Ireland' },
   socials: [
     { network: 'Instagram', href: { url: 'https://www.instagram.com/example.example' } },
     { network: 'LinkedIn', href: { url: 'https://www.linkedin.com/company/example' } },
@@ -4470,7 +4470,7 @@ const si = (s, v) => { s.screen = 'signin'; s.signin = v; };
 function addVisit(c) {
   c.visit = { id: 'visit', kind: 'page', title: 'Visit', url: '/visit', blocks: [
     { id: 'v-hero', type: 'hero', lines: ['Drop In', 'Any Friday'], phone: null, intro: 'The studio is open on Fridays from ten. Bring a project, or come and watch the risograph run.', media: clipVal('Riso run, two colours.mov', { poster: 3.2 }), buttons: [{ label: 'How to find us', link: { url: '#the-quay' }, style: 'Primary' }], layout: 'Tall, text left' },
-    { id: 'v-tm', type: 'textmedia', heading: 'Up the stairs on the quay.', body: '<p>The studio is on the first floor of an old grain store, above a bike shop. Ring the bell marked CaraCMS and someone will come down.</p>', media: libVal('IMG_4471.HEIC', { alt: 'The blue door on the quay, with the studio bell beside it', focal: [0.55, 0.2] }), side: 'Image left' },
+    { id: 'v-tm', type: 'textmedia', heading: 'Up the stairs on the quay.', body: '<p>The studio is on the first floor of an old grain store, above a bike shop. Ring the bell marked Studio and someone will come down.</p>', media: libVal('IMG_4471.HEIC', { alt: 'The blue door on the quay, with the studio bell beside it', focal: [0.55, 0.2] }), side: 'Image left' },
     { id: 'v-tm2', type: 'textmedia', heading: 'Watch a print come off the drum.', body: "<p>Every Friday at eleven something goes through the risograph: posters, zines, a client's proofs. Two minutes of it, with the sound on.</p>", media: clipVal('First pull.mov', { play: 'player', poster: 2.5, name: 'Pulling the first print of the day' }), side: 'Image right' },
     { id: 'v-gal', type: 'gallery', heading: 'Around the studio', images: [
       libVal('plan-chests.jpg', { alt: 'Plan chests, the top drawer open on a stack of posters' }),
@@ -4493,7 +4493,7 @@ const pickState = (s, bk, path, label, only) => { s.level = 'media'; s.media = {
 /* M6: the inbox, with Contact (the page with the form) dimmed behind it */
 const subsState = (s, open) => { pageState(s, 'contact'); s.level = 'subs'; if (open) { s.sub = open; s.subs.find((x) => x.id === open).unread = false; } };
 const sideBottom = () => { const b = $('#side .side-body'); if (b) b.scrollTop = b.scrollHeight; };
-const CONTACT_SEO = () => ({ seoTitle: 'Contact CaraCMS, a design studio in Cork', seoDesc: 'Write to us about a name, a website or a print run. We’re up the stairs on the quay, Cork, and open to visitors on Fridays.', seoImage: libVal('IMG_4471.HEIC', { focal: [0.55, 0.2] }) });
+const CONTACT_SEO = () => ({ seoTitle: 'Contact us: a design studio on the quay.', seoDesc: 'Write to us about a name, a website or a print run. We’re up the stairs on the quay, and open to visitors on Fridays.', seoImage: libVal('IMG_4471.HEIC', { focal: [0.55, 0.2] }) });
 const STATES = [
   { g: 'Shell', ms: 'M3', id: 'first-open', label: 'First open: the chrome at once, the preview still plain', run: (s) => { s.firstOpen = true; }, replay: true },
   { id: 'home', label: 'Home, a block open (the default)', run: () => {} },
@@ -4596,7 +4596,7 @@ const STATES = [
   { id: 'submissions-empty', label: 'No messages yet', run: (s) => { subsState(s); s.subs = []; } },
   { id: 'submissions-off', label: 'Not set up on this server: the sentence naming the bucket’s variables', run: (s) => { subsState(s); s.subsOff = true; } },
   { g: 'Search, sharing and forms', ms: 'M6', id: 'seo-page', label: 'Contact: Search and sharing under the blocks, opened (title, description, share image)', run: (s, c) => { pageState(s, 'contact'); c.contact.seo = CONTACT_SEO(); s.seoOpen = true; s.after = sideBottom; } },
-  { id: 'seo-long', label: 'A search title over 60: amber, kept as written, nothing blocked', run: (s, c) => { pageState(s, 'contact'); c.contact.seo = { ...CONTACT_SEO(), seoTitle: 'Contact CaraCMS: a small design and print studio on the quay, Cork' }; s.seoOpen = true; s.field = 'seoTitle'; s.after = sideBottom; } },
+  { id: 'seo-long', label: 'A search title over 60: amber, kept as written, nothing blocked', run: (s, c) => { pageState(s, 'contact'); c.contact.seo = { ...CONTACT_SEO(), seoTitle: 'Contact the studio: a small design and print studio on a town quay' }; s.seoOpen = true; s.field = 'seoTitle'; s.after = sideBottom; } },
   { id: 'seo-defaults', label: 'Home: nothing set, so the group says it uses the site’s defaults', run: (s) => { pageState(s, 'home'); s.after = sideBottom; } },
   { id: 'seo-case', label: 'The case study’s Search and sharing, at the end of its form (no longer marked)', run: (s, c) => { caseState(s); c[HARBOUR].f.seoImage = libVal('harbour-shopfront.jpg', { focal: [0.62, 0.55] }); s.seoOpen = true; s.after = sideBottom; } },
   { id: 'form-block', label: 'Contact: the Form block, its heading, intro and which form', run: (s) => { pageState(s, 'contact'); s.level = 'block'; s.blockId = 'ct-form'; s.field = 'form'; s.after = () => scrollPreviewTo('ct-form', null, true); } },

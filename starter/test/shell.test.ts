@@ -64,7 +64,7 @@ describe('the shell\'s rules (shell.ts)', () => {
 				],
 			},
 			{
-				contact: { email: ' studio@example.com ', phone: '+353 21 000 0000', address: '4 Example Lane\n\nCork\n' },
+				contact: { email: ' studio@example.com ', phone: '+353 21 000 0000', address: '4 Example Lane\n\nExample Town\n' },
 				socials: [{ network: 'linkedin', href: link('https://linkedin.example.com/x') }, { network: 'x', href: link('') }],
 			},
 		);
@@ -76,7 +76,7 @@ describe('the shell\'s rules (shell.ts)', () => {
 				['+353 21 000 0000', 'tel:+353210000000'],
 			],
 		);
-		assert.deepEqual(parts.address, ['4 Example Lane', 'Cork']);
+		assert.deepEqual(parts.address, ['4 Example Lane', 'Example Town']);
 		assert.deepEqual(parts.socials.map((l) => [l.label, l.href]), [['LinkedIn', 'https://linkedin.example.com/x']]);
 		assert.deepEqual(footerParts({}, {}), { columns: [], contact: [], address: [], socials: [] });
 	});
@@ -100,7 +100,7 @@ describe('Acceptance 20: clearing a footer part leaves no empty element', () => 
 		r.component('src/components/SiteFooter.astro', { name: 'CaraCMS', parts: footerParts({ columns }, settings), cms: cmsOf('siteFooter', 'footer') });
 	const ALL = {
 		columns: [{ heading: 'Studio', links: [{ label: 'About', href: '/about' }] }],
-		contact: { email: 'studio@example.com', phone: '+353 21 000 0000', address: '4 Example Lane\nCork' },
+		contact: { email: 'studio@example.com', phone: '+353 21 000 0000', address: '4 Example Lane\nExample Town' },
 		socials: [{ network: 'instagram', href: link('https://instagram.example.com/example') }],
 	};
 
@@ -108,7 +108,7 @@ describe('Acceptance 20: clearing a footer part leaves no empty element', () => 
 		const html = await footer(ALL);
 		assert.equal(count(html, /data-footer-group/g), 4);
 		assert.match(html, /<nav aria-label="Studio"/);
-		assert.match(html, /<address>4 Example Lane<br>Cork<\/address>/);
+		assert.match(html, /<address>4 Example Lane<br>Example Town<\/address>/);
 		assert.match(html, new RegExp(`<p class="fg-muted text-small mt-14 border-t[^"]*" data-footer-legal(?: data-cms-fixed)?>© ${new Date().getFullYear()} CaraCMS</p>`));
 	});
 
@@ -313,7 +313,7 @@ describe('the shell in the browser (the built site)', () => {
 			'Studio: About, Team, Work, Contact',
 			'Elsewhere: Field notes, Visit, Questions, Privacy',
 			'Contact: studio@example.com, +353 21 000 0000',
-			'Address: 4 Example LaneCorkIreland',
+			'Address: 4 Example LaneExample TownIreland',
 			'Follow: Instagram, LinkedIn, YouTube',
 		]);
 		assert.equal(await page.locator('[data-footer-legal]').textContent(), `© ${new Date().getFullYear()} CaraCMS`);

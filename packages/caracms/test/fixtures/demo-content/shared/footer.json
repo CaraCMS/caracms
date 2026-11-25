@@ -4,7 +4,7 @@
   "default": true,
   "block": {
     "type": "footer",
-    "address": "Unit 4, The Old Mill\nCork",
+    "address": "4 Example Lane\nExample Town",
     "email": "hello@example.com",
     "links": [
       {
@@ -13,7 +13,7 @@
       },
       {
         "label": "Journal",
-        "href": "/journal/a-new-home-for-caracms"
+        "href": "/journal/a-new-home-for-the-studio"
       },
       {
         "label": "Visit the studio",

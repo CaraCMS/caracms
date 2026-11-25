@@ -1,11 +1,11 @@
 {
   "$schema": "../../schemas/journal.schema.json",
-  "title": "A new home for CaraCMS",
+  "title": "A new home for the studio",
   "blocks": [
     {
       "type": "hero",
-      "heading": ["A new home", "For CaraCMS"],
-      "intro": "We moved into the Old Mill in March. Here is what changed.",
+      "heading": ["A new home", "For the studio"],
+      "intro": "We moved into the new studio in March. Here is what changed.",
       "layout": "left",
       "background": "photo"
     },

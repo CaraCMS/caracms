@@ -198,7 +198,7 @@ describe('Site Settings render data and an inner list at Publish, live (M7 Decis
 		const { html, settings } = await publicSettings();
 		assert.deepEqual(Object.keys(settings).sort(), ['brand', 'menu', 'partners', 'seo']);
 		assert.equal((settings.brand as { name: string }).name, 'CaraCMS');
-		assert.equal((settings.seo as { title: string }).title, 'CaraCMS, a small design studio');
+		assert.equal((settings.seo as { title: string }).title, 'Sample studio, a small design studio');
 		const menu = settings.menu as { label: string; href: unknown; links: unknown[] }[];
 		assert.deepEqual(menu[0]!.href, { href: '/about' });
 		assert.equal(menu[1]!.href, null, 'an empty address-only link renders as null');

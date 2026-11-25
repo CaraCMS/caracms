@@ -73,9 +73,9 @@ const CONTACT = 'content/pages/contact.json';
 const HARBOUR = 'content/case-studies/high-street-coffee.json';
 const SETTINGS = 'content/site-settings.json';
 /** The mockup's CONTACT_SEO: a title, a description and a share image with a focal point. */
-const contactSeo = (title = 'Contact CaraCMS, a design studio in Cork') => (site: DevSite) =>
+const contactSeo = (title = 'Contact us: a design studio on the quay.') => (site: DevSite) =>
 	edit(site, CONTACT, (d) => {
-		d.seo = { title, description: 'Write to us about a name, a website or a print run. We’re up the stairs on the quay, Cork, and open to visitors on Fridays.', image: { key: LIB.door, w: 3024, h: 4032, focal: [0.55, 0.2] } };
+		d.seo = { title, description: 'Write to us about a name, a website or a print run. We’re up the stairs on the quay, and open to visitors on Fridays.', image: { key: LIB.door, w: 3024, h: 4032, focal: [0.55, 0.2] } };
 	});
 
 // ─── Driving /admin ──────────────────────────────────────────────────────────
@@ -205,7 +205,7 @@ export const STATES_M6: State[] = [
 		id: 'seo-long',
 		m6: true,
 		roots: EDITOR,
-		setup: contactSeo('Contact CaraCMS: a small design and print studio on the quay, Cork'),
+		setup: contactSeo('Contact the studio: a small design and print studio on a town quay'),
 		ours: async (ctx) => {
 			await open(ctx.page, ctx.site.origin, '/admin/pages/contact');
 			await openSeo(ctx.page);

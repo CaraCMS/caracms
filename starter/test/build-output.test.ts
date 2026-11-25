@@ -27,7 +27,7 @@ describe('the built demo', async () => {
 			'/journal',
 			'/journal/a-day-on-the-ferry',
 			'/journal/a-mark-for-the-bakery',
-			'/journal/a-new-home-for-caracms',
+			'/journal/a-new-home-for-the-studio',
 			'/journal/a-new-intern',
 			'/journal/a-site-for-weekend-bikes',
 			'/journal/a-studio-open-day',
@@ -37,7 +37,7 @@ describe('the built demo', async () => {
 			'/journal/choosing-a-text-face',
 			'/journal/letters-from-the-quay',
 			'/journal/notes-from-the-ridge',
-			'/journal/paper-samples-from-cork',
+			'/journal/paper-samples-from-the-merchant',
 			'/journal/posters-for-the-film-studio',
 			'/journal/proofing-by-hand',
 			'/journal/rebuilding-our-own-site',
@@ -253,10 +253,10 @@ describe('the built demo', async () => {
 
 	test("M6 Acceptance 29: titles: the page's seo.title as written, the home page Site Settings' seo.title, others <title> · <brand>", () => {
 		const title = (url: string) => /<title>([^<]*)<\/title>/.exec(readHtml(url))![1];
-		assert.equal(title('/contact'), 'Contact CaraCMS');
-		assert.equal(title('/'), 'CaraCMS — a small design studio');
+		assert.equal(title('/contact'), 'Contact the studio');
+		assert.equal(title('/'), 'Sample studio — a small design studio');
 		assert.equal(title('/about'), 'About · CaraCMS');
-		assert.match(readHtml('/contact'), /<meta name="description" content="Tell CaraCMS about your project and we will get back to you within a working day\.">/);
+		assert.match(readHtml('/contact'), /<meta name="description" content="Tell the studio about your project and we will get back to you within a working day\.">/);
 		assert.match(readHtml('/about'), /<meta name="description" content="A small design studio in the hills, making brands, websites and print that hold together at every size\.">/, "Site Settings' default");
 	});
 

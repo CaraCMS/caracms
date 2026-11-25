@@ -319,12 +319,12 @@ describe('M6 in the editor: the inbox, Search and sharing, Site Settings', { ski
 		assert.match((await group.locator('summary').textContent()) ?? '', /Title and description set/);
 		await group.locator('summary').click();
 		const title = page.locator(`${DOC} details.seo input[data-path="title"]`);
-		await title.fill('Contact the CaraCMS studio');
-		await eventually(() => (json(FILE).seo as Record<string, string>).title === 'Contact the CaraCMS studio', 10000, 'the title kept');
+		await title.fill('Contact the sample studio');
+		await eventually(() => (json(FILE).seo as Record<string, string>).title === 'Contact the sample studio', 10000, 'the title kept');
 		// Everything but seo.title is as it was, text and place.
-		assert.equal(site.read(FILE), before.replace('"title": "Contact CaraCMS"', '"title": "Contact the CaraCMS studio"'));
+		assert.equal(site.read(FILE), before.replace('"title": "Contact the studio"', '"title": "Contact the sample studio"'));
 		// Over 60: amber, kept as written.
-		await title.fill('Contact CaraCMS: a small design and print studio on the quay, Cork');
+		await title.fill('Contact the studio: a small design and print studio on a town quay');
 		await page.waitForSelector(`${DOC} details.seo .field-meta.soft-over`);
 		await page.waitForSelector(`${DOC} details.seo [data-over]`);
 		// Clear both parts: the key goes.
@@ -339,7 +339,7 @@ describe('M6 in the editor: the inbox, Search and sharing, Site Settings', { ski
 		assert.equal(Object.hasOwn(json(HOME), 'seo'), false);
 		const home = await open('/admin');
 		await home.locator(`${DOC} details.seo summary`).click();
-		assert.equal(await home.locator(`${DOC} details.seo input[data-path="title"]`).getAttribute('placeholder'), 'CaraCMS, a small design studio', "Home's fallback: Site Settings' title");
+		assert.equal(await home.locator(`${DOC} details.seo input[data-path="title"]`).getAttribute('placeholder'), 'Sample studio, a small design studio', "Home's fallback: Site Settings' title");
 		await home.locator(`${DOC} details.seo input[data-path="title"]`).fill('x');
 		await home.locator(`${DOC} details.seo input[data-path="title"]`).fill('');
 		await home.click(`${DOC} .blist .brow-main >> nth=0`);

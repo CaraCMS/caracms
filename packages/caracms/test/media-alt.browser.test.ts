@@ -416,7 +416,7 @@ describe('Add alt text reopens a closed Page details (editor friction, item 5)',
 		// Make Contact waiting, so Publish lists it with its two images.
 		await a.click('.brow-main >> nth=0');
 		await a.waitForSelector(INTRO);
-		await a.fill(INTRO, 'hello@example.com\n+353 1 555 0142\nOr drop in.');
+		await a.fill(INTRO, 'hello@example.com\n+353 21 000 0000\nOr drop in.');
 		await eventually(async () => (await keepState(a)) === 'kept', 10_000, 'Kept');
 
 		const details = a.locator(`${DOC} details.page-fields`);

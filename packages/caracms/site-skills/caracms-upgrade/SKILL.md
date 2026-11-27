@@ -67,6 +67,29 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### 0.22.0
+
+- **Breaks:** nothing. Nothing in content, on a public page or in the editor changes.
+- **Run:** nothing beyond the steps. On a pnpm site, `caracms init --write` (run by the
+  upgrade) now pins `packageManager` in package.json if it isn't set, and adds
+  `allowBuilds: esbuild: true` and `minimumReleaseAgeExclude: - caracms` to
+  pnpm-workspace.yaml, creating the file if needed and keeping everything already there.
+  Railway needs these to pick pnpm 12, to install once esbuild comes in, and to take a
+  caracms release on the day it's out. Commit them with the upgrade.
+- **Run:** on a Railway site, check `.railway/railway.ts` for
+  `kv.deploy = { ...kv.deploy, sleepApplication: true }`. The templates no longer set Redis to
+  sleep: on a live Redis that wasn't created with it, `railway config plan` shows that line as
+  recreating Redis, which loses drafts and sessions. Take the line out unless the site's Redis
+  was created with it. imgproxy's own sleep line stays.
+- **Adopt:** on a Starlight site only. The docs kit gains a footer (with a link to
+  `/llms.txt`), page actions (copy the page as Markdown, open it in an AI tool, connect one to
+  the site), an "Ask your AI" block, and an MCP server at `/mcp` behind the kit's `mcp`
+  option, plus a built-site test harness. A site with its own `src/starlight-kit/` keeps its
+  copy and needs nothing; to take these, follow caracms-starlight → Setup, steps 3, 5 and 8,
+  keeping any changes the site made to its copy.
+- **Worth knowing:** `npm create caracms --template docs` (create-caracms 0.3.0) makes a new
+  Starlight docs site with all of this already set up; it needs caracms 0.22.0 or newer.
+
 ### 0.21.0
 
 - **Breaks:** nothing. Nothing in content, on a public page or in the editor changes.

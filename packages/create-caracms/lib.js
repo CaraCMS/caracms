@@ -117,6 +117,9 @@ export function dirProblem(dir) {
 	return undefined;
 }
 
+/** The pnpm flag that lets caracms through its release-age hold. */
+export const HOLD = '--config.minimumReleaseAgeExclude=caracms';
+
 const RUNNERS = {
 	// [the command that runs a package without installing it, the command that runs an installed package's bin]
 	pnpm: { dlx: ['pnpm', 'dlx'], exec: ['pnpm', 'exec'], add: ['pnpm', 'add'], exact: '--save-exact' },
@@ -146,7 +149,9 @@ export function steps({ dir, template = 'blank', mode, deploy, tailwind, pm, car
 	const work = (title, run) => ({ title, cwd: 'site', run });
 	const git = (title, ...args) => step(title, 'site', ['git', ...args]);
 	// pnpm holds back a release for a day; a docs site is made with the caracms it needs, so caracms is let through.
-	const hold = docs && pm === 'pnpm' ? ['--config.minimumReleaseAgeExclude=caracms'] : [];
+	// Every pnpm add before init writes the exclude carries it (starlight-target Decision 5): pnpm re-checks the whole
+	// lockfile against the release-age policy on each add, caracms's release day included.
+	const hold = docs && pm === 'pnpm' ? [HOLD] : [];
 	return [
 		// --no-ai: caracms init writes the site's CLAUDE.md block and skills. --no-git and --no-install: both are done below.
 		step(docs ? 'A blank Starlight site' : 'A blank Astro site', 'here', [...r.dlx, 'create-astro@latest', dir, '--template', docs ? 'starlight' : 'minimal', '--no-install', '--no-git', '--no-ai', '--yes', '--skip-houston']),
@@ -161,7 +166,7 @@ export function steps({ dir, template = 'blank', mode, deploy, tailwind, pm, car
 		// against (read from caracms's package.json, so the dry run shows a placeholder), and Astro moved only if it's
 		// outside Starlight's or caracms's range.
 		...(docs
-			? [work('', 'kit-check'), step('Starlight', 'site', [...r.add, r.exact, STARLIGHT_PLACEHOLDER]), work('', 'astro-fit')]
+			? [work('', 'kit-check'), step('Starlight', 'site', [...r.add, r.exact, ...hold, STARLIGHT_PLACEHOLDER]), work('', 'astro-fit')]
 			: []),
 		git('A git repository', 'init', '--quiet'),
 		git('', 'add', '--all'),
@@ -177,8 +182,8 @@ export function steps({ dir, template = 'blank', mode, deploy, tailwind, pm, car
 	];
 }
 
-/** The command a person types to run a script, for the closing lines. */
-export const runScript = (pm, script) => (pm === 'npm' ? `npm run ${script}` : `${pm} ${script}`);
+/** The command a person types to run a script, for the closing lines. bun's bare `build` and `test` are Bun's own, not the scripts. */
+export const runScript = (pm, script) => (pm === 'npm' || pm === 'bun' ? `${pm} run ${script}` : `${pm} ${script}`);
 
 /**
  * Home as a caracms page (content/pages/index.json), laid out the way the editor saves: two-space JSON and a trailing

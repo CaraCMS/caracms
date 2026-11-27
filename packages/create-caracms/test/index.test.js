@@ -25,6 +25,7 @@ import {
 	launchJson,
 	newestIn,
 	parse,
+	runScript,
 	satisfies,
 	siteTitle,
 	steps,
@@ -174,7 +175,7 @@ test('--template docs: the Starlight template, the pin as a placeholder, no Tail
 	const lines = r.stdout.trim().split('\n');
 	assert.equal(lines[0], 'pnpm dlx create-astro@latest my-docs --template starlight --no-install --no-git --no-ai --yes --skip-houston');
 	assert.ok(lines.includes('(in my-docs) pnpm add --save-exact --config.minimumReleaseAgeExclude=caracms caracms'), 'caracms through pnpm\'s release hold');
-	assert.ok(lines.includes(`(in my-docs) pnpm add --save-exact ${JSON.stringify(STARLIGHT_PLACEHOLDER)}`));
+	assert.ok(lines.includes(`(in my-docs) pnpm add --save-exact --config.minimumReleaseAgeExclude=caracms ${JSON.stringify(STARLIGHT_PLACEHOLDER)}`), 'Starlight through it too: pnpm re-checks the lockfile on every add');
 	assert.ok(!r.stdout.includes('tailwind'));
 	assert.ok(lines.includes('(in my-docs) pnpm exec caracms init --write --cloud'));
 	assert.ok(lines.includes('(in my-docs) pnpm exec caracms schemas'));
@@ -194,6 +195,12 @@ test('the docs steps: their own work in order, and the docs files after init and
 	assert.ok(at('astro-fit') > at('npm install --save-exact @astrojs/starlight') && at('astro-fit') < at('git commit'));
 	assert.ok(at('docs') > at('npx caracms init') && at('docs') < at('npm install'));
 	assert.ok(!names.some((n) => n.includes('minimumReleaseAge')), 'the release hold is pnpm\'s only');
+	for (const pm of ['yarn', 'bun']) {
+		const other = steps({ dir: 'd', template: 'docs', mode: 'standalone', deploy: 'railway', pm }).map((x) => [x.cmd, ...(x.args ?? [])].join(' '));
+		assert.ok(!other.some((n) => n.includes('minimumReleaseAge')), `${pm} gets no pnpm flag`);
+	}
+	// A blank site never carries the hold, pnpm or not.
+	assert.ok(!steps({ dir: 'd', mode: 'standalone', deploy: 'none', tailwind: false, pm: 'pnpm' }).some((x) => (x.args ?? []).some((a) => a.includes('minimumReleaseAge'))));
 });
 
 test('--template docs --cloud --pm npm --dry-run is an npm run with no pnpm-only step', () => {
@@ -283,7 +290,7 @@ test('the emnapi override goes into pnpm-workspace.yaml once, with its comment, 
 });
 
 test("launch.json, the closing commands and CLAUDE.md name the site's own package manager", () => {
-	for (const [pm, build] of [['pnpm', 'pnpm build'], ['npm', 'npm run build'], ['yarn', 'yarn build'], ['bun', 'bun build']]) {
+	for (const [pm, build] of [['pnpm', 'pnpm build'], ['npm', 'npm run build'], ['yarn', 'yarn build'], ['bun', 'bun run build']]) {
 		const launch = JSON.parse(launchJson('d', pm));
 		assert.equal(launch.configurations[1].runtimeArgs[1], `${build} && HOST=127.0.0.1 PORT=4322 CARACMS_CLIENT_IP_HEADER=socket ${build.replace('build', 'start')}`);
 		assert.equal(launch.configurations[1].port, 4322);
@@ -291,6 +298,16 @@ test("launch.json, the closing commands and CLAUDE.md name the site's own packag
 		assert.ok(vars.built.startsWith(build));
 		if (pm !== 'pnpm') assert.doesNotMatch(Object.values(vars).join(' '), /\bpnpm\b/);
 	}
+});
+
+test("bun runs the site's scripts with `bun run`: bare `bun build` and `bun test` are Bun's own bundler and test runner", () => {
+	for (const script of ['dev', 'build', 'test', 'start']) assert.equal(runScript('bun', script), `bun run ${script}`);
+	const vars = docsVars({ title: 'D', pm: 'bun', deploy: 'none' });
+	assert.deepEqual([vars['dev'], vars['test'], vars['check']], ['bun run dev', 'bun run test', 'bun run check']);
+	assert.equal(vars.built, 'bun run build && HOST=127.0.0.1 PORT=4322 CARACMS_CLIENT_IP_HEADER=socket bun run start');
+	assert.deepEqual(JSON.parse(launchJson('d', 'bun')).configurations[0], { name: 'd', runtimeExecutable: 'bun', runtimeArgs: ['run', 'dev'], port: 4321 });
+	// pnpm, npm and yarn are as they were.
+	assert.deepEqual(['pnpm', 'npm', 'yarn'].map((pm) => runScript(pm, 'build')), ['pnpm build', 'npm run build', 'yarn build']);
 });
 
 test("the docs files: every {{name}} is filled, and CLAUDE.md's top says what a push deploys", () => {

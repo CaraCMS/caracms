@@ -86,7 +86,8 @@ upgrade itself.
   the site), an "Ask your AI" block, and an MCP server at `/mcp` behind the kit's `mcp`
   option, plus a built-site test harness. A site with its own `src/starlight-kit/` keeps its
   copy and needs nothing; to take these, follow caracms-starlight → Setup, steps 3, 5 and 8,
-  keeping any changes the site made to its copy.
+  keeping any changes the site made to its copy. Re-copying the kit adds the `askAi` block, so
+  run `caracms schemas` afterwards (caracms-starlight → Setup, step 4).
 - **Worth knowing:** `npm create caracms --template docs` (create-caracms 0.3.0) makes a new
   Starlight docs site with all of this already set up; it needs caracms 0.22.0 or newer.
 

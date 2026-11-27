@@ -456,7 +456,7 @@ export default function caracms(config: SiteConfig): AstroIntegration {
 				// M6 Decision 3: SITE_URL is Astro's `site` unless the site's config sets one.
 				const address = siteAddress(astroConfig.site);
 				if (address.problem) throw new Error(`caracms: ${address.problem}`);
-				if (command === 'build' && !address.url) logger.warn('SITE_URL is not set, so this build has no sitemap and its pages have no canonical link or og:url. Set it to the site\'s public address.');
+				if (command === 'build' && !address.url) logger.warn('SITE_URL is not set, so this build has no sitemap and its pages have no canonical link or og:url (on a Starlight docs site, the page actions\' and Ask your AI links point at localhost too). Set it to the site\'s public address, here at build time as well as where the site runs.');
 				const modules = virtualModules(site, { siteUrl: address.url, turnstileSiteKey: process.env.TURNSTILE_SITE_KEY?.trim() || null, production: !dev });
 				// M4 Decision 1: the editor's routes in dev and in the build alike; the mode is read at run time (editor/server/mode.ts).
 				{

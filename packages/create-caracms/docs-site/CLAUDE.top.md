@@ -15,6 +15,8 @@ A docs site on CaraCMS and Starlight. Every page is a CaraCMS page, a JSON file 
 - `{{dev}}`: the dev server, with the editor at `/admin`.
 - **Search only works on a built site.** `{{built}}`, then open port 4322. `.claude/launch.json` has both.
 
+- **`SITE_URL` must be set when the site is built, not only where it runs.** The pages are built ahead of time, so with no `SITE_URL` at build the page actions' Connect links, the `/mcp` address and the Ask your AI prompts point at `localhost`.
+
 ## Checks
 
 `{{validate}}`, `{{check}}` and `{{test}}`. The tests are the kit's (`test/kit/`, `test/markdown/`) and `test/site/sample.test.ts`, which builds the site and checks the sample pages on it: when the samples are edited or deleted, edit or delete it with them. The build warns that Starlight's `docs` collection is empty (expected: the pages are CaraCMS's) and that a chunk is over 500 kB (expected too).

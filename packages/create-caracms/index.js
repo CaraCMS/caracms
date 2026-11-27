@@ -10,6 +10,7 @@ import * as p from '@clack/prompts';
 import {
 	DOCS_CARACMS,
 	HELP,
+	HOLD,
 	KIT_NEEDS,
 	PROBLEMS,
 	SAMPLE_PAGES,
@@ -214,13 +215,16 @@ const work = {
 		let versions;
 		try {
 			const response = await fetch('https://registry.npmjs.org/astro', { headers: { accept: 'application/vnd.npm.install-v1+json' } });
-			versions = Object.keys((await response.json()).versions ?? {});
+			if (!response.ok) throw new Error(`the registry answered ${response.status}`);
+			const body = await response.json();
+			if (!body?.versions || typeof body.versions !== 'object') throw new Error('its answer had no list of versions');
+			versions = Object.keys(body.versions);
 		} catch (error) {
 			throw new Stop(`Astro ${installed} is outside Starlight ${pins.starlight}'s range (${starlightRange}) or caracms's (${pins.astroRange}), and npm's list of Astro versions couldn't be read: ${error.message}`);
 		}
 		const fit = newestIn(versions, ranges);
 		if (!fit) throw new Stop(behind);
-		const r = await run({ cwd: 'site', cmd: answers.pm, args: [answers.pm === 'npm' ? 'install' : 'add', `astro@${fit}`] });
+		const r = await run({ cwd: 'site', cmd: answers.pm, args: [answers.pm === 'npm' ? 'install' : 'add', ...(answers.pm === 'pnpm' ? [HOLD] : []), `astro@${fit}`] });
 		if (!r.ok) return r;
 	},
 

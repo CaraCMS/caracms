@@ -1,0 +1,139 @@
+{
+  "$schema": "../../../schemas/pages.schema.json",
+  "title": "The docs blocks",
+  "seo": {
+    "description": "The five blocks a page is made of, what each is for, and how a screenshot starts out empty."
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "body": [
+        {
+          "p": "A page is a list of blocks, in order. This site has five, plus **Ask your AI** on Home."
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "header": [
+        [
+          {
+            "p": "Block"
+          }
+        ],
+        [
+          {
+            "p": "What it's for"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "cells": [
+            [
+              {
+                "p": "**Text**"
+              }
+            ],
+            [
+              {
+                "p": "Paragraphs, lists, links and headings. Its headings make the table of contents."
+              }
+            ]
+          ]
+        },
+        {
+          "cells": [
+            [
+              {
+                "p": "**Aside**"
+              }
+            ],
+            [
+              {
+                "p": "A note, tip, caution or danger, set apart from the text around it."
+              }
+            ]
+          ]
+        },
+        {
+          "cells": [
+            [
+              {
+                "p": "**Steps**"
+              }
+            ],
+            [
+              {
+                "p": "A numbered list of steps. A second steps block can carry on the numbering after an interruption."
+              }
+            ]
+          ]
+        },
+        {
+          "cells": [
+            [
+              {
+                "p": "**Table**"
+              }
+            ],
+            [
+              {
+                "p": "A header row and rows of cells, like this one. It scrolls sideways on a phone."
+              }
+            ]
+          ]
+        },
+        {
+          "cells": [
+            [
+              {
+                "p": "**Screenshot**"
+              }
+            ],
+            [
+              {
+                "p": "A picture with a caption, and a note of what it should show."
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aside",
+      "kind": "caution",
+      "body": [
+        {
+          "p": "Each block's name is stored in the content (\"type\": \"aside\"). Renaming one in the code leaves every page that uses it with a block nothing draws."
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "body": [
+        {
+          "h2": "Screenshots"
+        },
+        {
+          "p": "A screenshot block can start empty, with only a note of what to capture. Visitors see nothing until a picture is added, and the editor's preview shows a placeholder to upload into, like the one below."
+        }
+      ]
+    },
+    {
+      "type": "screenshot",
+      "capture": "The editor at /admin with this page open, its blocks listed beside the preview."
+    },
+    {
+      "type": "text",
+      "body": [
+        {
+          "h2": "Headings"
+        },
+        {
+          "p": "Text blocks take two levels of heading. Each one gets an address of its own (#headings for this one), and the table of contents beside the page lists them."
+        }
+      ]
+    }
+  ]
+}

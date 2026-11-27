@@ -1,7 +1,7 @@
 {
   "name": "create-caracms",
   "version": "0.2.1",
-  "description": "Start a caracms site: npm create caracms makes a blank Astro site with caracms on it.",
+  "description": "Start a caracms site: npm create caracms makes a blank Astro site, or a Starlight docs site, with caracms on it.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -22,6 +22,7 @@
   "files": [
     "index.js",
     "lib.js",
+    "docs-site",
     "README.md",
     "LICENSE"
   ],

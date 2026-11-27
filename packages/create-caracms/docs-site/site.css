@@ -1,0 +1,30 @@
+/*
+ * The site's look, in one place. Starlight draws everything from its CSS variables, so most of a
+ * look is setting them here; anything else is a plain rule. Starlight's own CSS sits in cascade
+ * layers, so a plain rule here wins without !important.
+ * The variables: https://starlight.astro.build/guides/css-and-tailwind/
+ */
+
+/* The accent, dark theme (Starlight's default): low is the tint behind things, high the text on it. */
+:root {
+	--sl-color-accent-low: #1e2a4d;
+	--sl-color-accent: #4f6bd8;
+	--sl-color-accent-high: #c9d3f5;
+	/* The body font. Starlight's default is the system's own. */
+	--sl-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* The accent, light theme. */
+:root[data-theme='light'] {
+	--sl-color-accent-low: #dbe2fa;
+	--sl-color-accent: #3b55c4;
+	--sl-color-accent-high: #1b2a63;
+}
+
+/* Asides (note, tip, caution, danger): a thin border all round and a wash of their colour,
+   instead of Starlight's bar down one side. */
+.starlight-aside {
+	border: 1px solid color-mix(in oklab, var(--sl-color-asides-border) 40%, transparent);
+	border-radius: 0.5rem;
+	background-color: color-mix(in oklab, var(--sl-color-asides-border) 10%, var(--sl-color-bg));
+}

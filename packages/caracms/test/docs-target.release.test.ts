@@ -22,7 +22,9 @@ let offline: string | false = false;
 const version = (root: string) => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version as string;
 /** A command's result, with what it printed kept for the failure message. */
 function sh(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = {}) {
-	const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 });
+	// Not this runner's context: a `node --test` inside the site would otherwise see it and skip its own files.
+	const { NODE_TEST_CONTEXT: _context, ...inherited } = process.env;
+	const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...inherited, ...env }, maxBuffer: 64 * 1024 * 1024 });
 	return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 /** Fails with the reason, rather than on a missing site, when the registry couldn't be reached. */

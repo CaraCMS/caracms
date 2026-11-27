@@ -569,7 +569,7 @@ export async function askMode({ input = process.stdin, output = process.stdout }
  * 'remove' | 'unlink' | 'schemas', file, before?, after?, why?, skill? }), notes (printed, nothing written),
  * and what's already done.
  */
-function changesOf(site, { railway = false, mode = null, field = null } = {}) {
+function changesOf(site, { railway = false, mode = null, field = null, pnpmVersion = () => pnpmVersionOf() } = {}) {
 	const { root } = site;
 	const changes = [];
 	const notes = [];
@@ -597,6 +597,12 @@ function changesOf(site, { railway = false, mode = null, field = null } = {}) {
 		pkg.scripts = { ...(pkg.scripts ?? {}) };
 		pkg.scripts.start = 'caracms start';
 		if (Object.keys(pkg.dependencies).length === 0 && !site.pkg.dependencies) delete pkg.dependencies;
+		// starlight-target Decision 6: Railway picks pnpm by `packageManager`. An existing one is kept.
+		if (site.pm === 'pnpm' && !Object.hasOwn(pkg, 'packageManager')) {
+			const version = pnpmVersion();
+			if (version) pkg.packageManager = `pnpm@${version}`;
+			else notes.push(NO_PNPM_VERSION_NOTE);
+		}
 		edit('package.json', site.pkgText, jsonText(pkg, site.pkgText), 'package.json (@astrojs/node, `start`)');
 	}
 
@@ -691,14 +697,23 @@ function changesOf(site, { railway = false, mode = null, field = null } = {}) {
 	// pnpm 12.11+ asked to approve the skills caracms shipped before 0.9.0; approving wrote `permissions:
 	// caracms: skills: true`, which fails an install that runs before the repo is copied in (Railway's,
 	// 2026-10-28). The package no longer ships skills pnpm links, so it's taken back out.
+	// starlight-target Decision 6: on a pnpm site, the same file gets allowBuilds and
+	// minimumReleaseAgeExclude (withPnpmSettings), in the same one change.
 	{
 		const before = read(join(root, 'pnpm-workspace.yaml'));
-		const after = before === null ? null : withoutSkillsApproval(before);
-		if (after === undefined) notes.push(`pnpm-workspace.yaml approves caracms's agent skills in a shape init can't edit. Take the approval out by hand (the \`skills: true\` under \`permissions:\` → \`caracms:\`): it fails an install that runs before the repo is copied in, Railway's for one, and init copies the skills in itself.`);
-		else if (after !== null && after !== before) {
-			changes.push({ kind: 'edit', file: 'pnpm-workspace.yaml', before, after });
+		const approval = before === null ? null : withoutSkillsApproval(before);
+		let after = approval ?? before;
+		if (approval === undefined) notes.push(`pnpm-workspace.yaml approves caracms's agent skills in a shape init can't edit. Take the approval out by hand (the \`skills: true\` under \`permissions:\` → \`caracms:\`): it fails an install that runs before the repo is copied in, Railway's for one, and init copies the skills in itself.`);
+		else if (approval !== null && approval !== before) {
 			notes.push(`pnpm-workspace.yaml approved caracms's agent skills (\`pnpm approve\`), so init takes that out: the approval fails an install that runs before the repo is copied in, Railway's for one, and init copies the skills in itself. pnpm won't ask about caracms again.`);
 		}
+		if (site.pm === 'pnpm') {
+			const settings = withPnpmSettings(after);
+			after = settings.text;
+			notes.push(...settings.notes);
+			if (after === before && !settings.notes.length) done.push('pnpm-workspace.yaml (allowBuilds, minimumReleaseAgeExclude)');
+		}
+		if (after !== null && after !== before) changes.push({ kind: before === null ? 'add' : 'edit', file: 'pnpm-workspace.yaml', before, after });
 	}
 	// An adoption trial, item 1: what Tina left behind, untracked (tinaOf).
 	const { leftover } = tinaOf(site);
@@ -739,6 +754,123 @@ export function withoutSkillsApproval(text) {
 	if (own.length === 1) drop.add(pkg);
 	if (own.length === 1 && under.every((i) => i === pkg || own.includes(i))) drop.add(top);
 	return lines.filter((_, i) => !drop.has(i)).join('\n');
+}
+
+/** Said when a pnpm site has no `packageManager` and init can't tell which pnpm it is (starlight-target Decision 6). */
+export const NO_PNPM_VERSION_NOTE =
+	"package.json has no `packageManager`, and init couldn't tell which pnpm this is (it isn't running under pnpm, and `pnpm --version` gave no version), so it leaves it out. Add `\"packageManager\": \"pnpm@<version>\"` to package.json by hand, with the version `pnpm --version` prints: Railway reads it to pick the site's pnpm.";
+
+/**
+ * The pnpm version for `packageManager`: from `npm_config_user_agent` when init runs under pnpm,
+ * else what `pnpmVersion()` prints (`pnpm --version` by default); null when neither gives one.
+ * @param {Record<string, string | undefined>} [env]
+ * @param {() => string} [pnpmVersion]
+ * @returns {string | null}
+ */
+export function pnpmVersionOf(env = process.env, pnpmVersion = () => execFileSync('pnpm', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000, shell: process.platform === 'win32' })) {
+	const semver = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+	const agent = /^pnpm\/(\S+)/.exec(env.npm_config_user_agent ?? '')?.[1];
+	if (agent && semver.test(agent)) return agent;
+	try {
+		const printed = String(pnpmVersion()).trim();
+		return semver.test(printed) ? printed : null;
+	} catch {
+		return null;
+	}
+}
+
+/** The comments init writes above its pnpm-workspace.yaml lines (starlight-target Decision 6). */
+export const PNPM_SETTINGS = [
+	{
+		key: 'allowBuilds',
+		entry: 'esbuild: true',
+		list: false,
+		name: 'esbuild',
+		comment: "# esbuild's install script runs: without this, pnpm 12's install (Railway's too) fails once a dependency brings esbuild in.",
+	},
+	{
+		key: 'minimumReleaseAgeExclude',
+		entry: '- caracms',
+		list: true,
+		name: 'caracms',
+		comment: "# caracms skips the release-age hold, so the site can take a caracms release on the day it's published.",
+	},
+];
+
+/**
+ * pnpm-workspace.yaml's text (null: no file) with `allowBuilds: esbuild: true` and
+ * `minimumReleaseAgeExclude: - caracms` (starlight-target Decision 6), each with its comment, added
+ * beside whatever is there and never overwriting it. `text` is the same text when both are there.
+ * When a key is in a shape these lines can't follow (a flow-style list or map, `allowBuilds: {}`, a
+ * list under allowBuilds), nothing is added at all: `text` is the input, and `notes` names the lines
+ * to add by hand.
+ * @param {string | null} input
+ * @returns {{ text: string | null, notes: string[] }}
+ */
+export function withPnpmSettings(input) {
+	const source = input ?? '';
+	const lines = source.split('\n');
+	const indent = (l) => /^ */.exec(l)[0].length;
+	const blank = (l) => /^\s*(#.*)?$/.test(l);
+	const word = (name) => new RegExp(`(^|[^\\w@/.-])(['"]?)${name}\\2(?![\\w@/.-])`);
+	const inserts = []; // [after line index, lines]
+	const appends = [];
+	const missing = [];
+	const odd = [];
+	for (const s of PNPM_SETTINGS) {
+		const at = lines.findIndex((l) => new RegExp(`^(['"]?)${s.key}\\1\\s*:`).test(l));
+		if (at === -1) {
+			appends.push([s.comment, `${s.key}:`, `  ${s.entry}`]);
+			missing.push(s);
+			continue;
+		}
+		const rest = lines[at].replace(/^[^:]*:/, '').replace(/\s#.*$/, '').trim();
+		if (rest) {
+			// Flow style: fine when it already names the package, otherwise not a shape to edit.
+			if (!word(s.name).test(rest)) odd.push({ s, line: at });
+			continue;
+		}
+		// The block under the key: lines indented deeper, and for a list, `- ` items at the key's own indent.
+		const children = [];
+		for (let i = at + 1; i < lines.length; i++) {
+			if (blank(lines[i])) continue;
+			if (indent(lines[i]) > 0 || (s.list && /^-(\s|$)/.test(lines[i]))) children.push(i);
+			else break;
+		}
+		const own = children.length ? indent(lines[children[0]]) : 2;
+		const direct = children.filter((i) => indent(lines[i]) === own);
+		const shaped = direct.every((i) => (s.list ? /^\s*-(\s|$)/ : /^\s*[^\s#-][^:]*:/).test(lines[i]));
+		if (!shaped || children.some((i) => indent(lines[i]) < own)) {
+			odd.push({ s, line: at });
+			continue;
+		}
+		const has = direct.some((i) => {
+			const item = lines[i].trim().replace(/\s#.*$/, '');
+			return s.list ? new RegExp(`^-\\s*(['"]?)${s.name}\\1$`).test(item) : new RegExp(`^(['"]?)${s.name}\\1\\s*:`).test(item);
+		});
+		if (has) continue;
+		const pad = ' '.repeat(own);
+		inserts.push([children.length ? children[children.length - 1] : at, [`${pad}${s.comment}`, `${pad}${s.entry}`]]);
+		missing.push(s);
+	}
+	if (odd.length) {
+		const notes = odd.map(
+			({ s, line }) =>
+				`pnpm-workspace.yaml: init can't follow its \`${s.key}\` (line ${line + 1}: \`${lines[line].trim()}\`), so it leaves the file alone. Add \`${s.entry}\` to it by hand. ${s.comment.slice(2)}`,
+		);
+		for (const s of missing)
+			notes.push(`pnpm-workspace.yaml: add \`${s.entry}\` under \`${s.key}:\` by hand too (init adds nothing to a file it can't follow). ${s.comment.slice(2)}`);
+		return { text: input, notes };
+	}
+	if (!inserts.length && !appends.length) return { text: input, notes: [] };
+	for (const [after, added] of inserts.sort((a, b) => b[0] - a[0])) lines.splice(after + 1, 0, ...added);
+	let text = lines.join('\n');
+	for (const block of appends) {
+		if (text && !text.endsWith('\n')) text += '\n';
+		text += `${text.trim() ? '\n' : ''}${block.join('\n')}\n`;
+	}
+	if (!source.trim()) text = text.replace(/^\n+/, '');
+	return { text, notes: [] };
 }
 
 /** `object` with `key` added, in alphabetical order when the object already is. */
@@ -993,9 +1125,9 @@ async function schemaChanges(site) {
  * flag's (`'cloud'`, `'self-hosted'`, `'both'` for both flags, or null); `choose()` asks a
  * person where the site runs, only called with no flag and no field (Decision 5).
  * @param {string} root
- * @param {{ write?: boolean, railway?: boolean, mode?: string | null, choose?: (() => Promise<string | null>) | null }} [options]
+ * @param {{ write?: boolean, railway?: boolean, mode?: string | null, choose?: (() => Promise<string | null>) | null, pnpmVersion?: () => string | null }} [options]
  */
-export async function plan(root, { write = false, railway = false, mode: flag = null, choose = null } = {}) {
+export async function plan(root, { write = false, railway = false, mode: flag = null, choose = null, pnpmVersion = () => pnpmVersionOf() } = {}) {
 	const site = inspect(root);
 	/** @param {string[]} problems */
 	const nothing = (problems) => ({ site, problems, changes: /** @type {any[]} */ ([]), notes: /** @type {string[]} */ ([]), done: /** @type {string[]} */ ([]), hostVariables: false, mode: null, field: null, where: /** @type {string[]} */ ([]), checkKey: false });
@@ -1021,7 +1153,7 @@ export async function plan(root, { write = false, railway = false, mode: flag = 
 		const edited = withServices(site.caracmsConfigText, mode);
 		if (edited.problem) return nothing([edited.problem]);
 	}
-	const { changes, notes, done, hostVariables } = changesOf(site, { railway, mode, field });
+	const { changes, notes, done, hostVariables } = changesOf(site, { railway, mode, field, pnpmVersion });
 	changes.push(...loaded.schemas);
 
 	const where = [MODE_LINES[mode ?? 'none']];
@@ -1058,13 +1190,14 @@ function apply(root, changes) {
 /**
  * `caracms init [--write] [--railway] [--cloud | --self-hosted]`, from `root`. Returns the exit code; prints to `out` and `err` (stdout and stderr).
  * `cloud` and `selfHosted` are the flags. `ask` is how a person is asked where the site runs: by default only when stdin and stdout
- * are both a terminal (Decision 5), never otherwise. `env` and `fetch` are the key check's (Decision 11).
- * @param {{ root: string, write?: boolean, railway?: boolean, cloud?: boolean, selfHosted?: boolean, ask?: (() => Promise<string | null>) | null, env?: Record<string, string | undefined>, fetch?: typeof fetch, out?: { write(text: string): unknown }, err?: { write(text: string): unknown } }} options
+ * are both a terminal (Decision 5), never otherwise. `env` and `fetch` are the key check's (Decision 11); `env` is also where the
+ * pnpm version comes from. `pnpmVersion` returns it, or null (starlight-target Decision 6; pnpmVersionOf).
+ * @param {{ root: string, write?: boolean, railway?: boolean, cloud?: boolean, selfHosted?: boolean, ask?: (() => Promise<string | null>) | null, env?: Record<string, string | undefined>, fetch?: typeof fetch, pnpmVersion?: () => string | null, out?: { write(text: string): unknown }, err?: { write(text: string): unknown } }} options
  */
-export async function run({ root, write = false, railway = false, cloud = false, selfHosted = false, ask, env = process.env, fetch: fetchImpl = fetch, out = process.stdout, err = process.stderr }) {
+export async function run({ root, write = false, railway = false, cloud = false, selfHosted = false, ask, env = process.env, fetch: fetchImpl = fetch, pnpmVersion = () => pnpmVersionOf(env), out = process.stdout, err = process.stderr }) {
 	const flag = cloud && selfHosted ? 'both' : cloud ? 'cloud' : selfHosted ? 'self-hosted' : null;
 	const choose = ask !== undefined ? ask : process.stdin.isTTY && process.stdout.isTTY ? () => askMode() : null;
-	const p = await plan(root, { write, railway, mode: flag, choose });
+	const p = await plan(root, { write, railway, mode: flag, choose, pnpmVersion });
 	if (p.problems.length) {
 		err.write(`caracms init: ${p.problems.length === 1 ? 'one thing is' : `${p.problems.length} things are`} in the way, so nothing was ${write ? 'written' : 'planned'}:\n${p.problems.map((x) => `  - ${x}`).join('\n')}\n`);
 		return 1;

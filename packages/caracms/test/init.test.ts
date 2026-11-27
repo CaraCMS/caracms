@@ -10,7 +10,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { claudeBlock, HOST_VARIABLES, hostVariablesText, MARK_END, MARK_START, MODE_LINES, plan, run, skillNames, VERSIONS, WAY_BACK, withoutSkillsApproval, withServices } from '../bin/init.mjs';
+import { claudeBlock, HOST_VARIABLES, hostVariablesText, MARK_END, MARK_START, MODE_LINES, NO_PNPM_VERSION_NOTE, plan, pnpmVersionOf, run, skillNames, VERSIONS, WAY_BACK, withoutSkillsApproval, withPnpmSettings, withServices } from '../bin/init.mjs';
 import { REPLACED_NAMES } from '../bin/media.mjs';
 import { STAMP as SKILLS_STAMP, skillsWarning } from '../bin/skills.mjs';
 import { bin } from './helpers/cli-site.ts';
@@ -85,7 +85,7 @@ function makeSite(name: string, files: Record<string, string>, options: { git?: 
 }
 
 /** init in this process. `mode`: the flag (self-hosted by default: what init did before caracms-cloud M5); `ask`: the terminal's answer, or none. */
-async function init(site: Site, write = false, railway = false, { mode = 'self-hosted', ask = null, env = {}, fetch: fetchImpl }: { mode?: 'cloud' | 'self-hosted' | 'both' | null; ask?: (() => Promise<string | null>) | null; env?: Record<string, string>; fetch?: typeof fetch } = {}) {
+async function init(site: Site, write = false, railway = false, { mode = 'self-hosted', ask = null, env = {}, fetch: fetchImpl, pnpmVersion = () => '12.11.2' }: { mode?: 'cloud' | 'self-hosted' | 'both' | null; ask?: (() => Promise<string | null>) | null; env?: Record<string, string>; fetch?: typeof fetch; pnpmVersion?: () => string | null } = {}) {
 	let out = '';
 	let err = '';
 	const code = await run({
@@ -96,6 +96,7 @@ async function init(site: Site, write = false, railway = false, { mode = 'self-h
 		selfHosted: mode === 'self-hosted' || mode === 'both',
 		ask,
 		env,
+		pnpmVersion,
 		fetch: fetchImpl ?? ((async () => {
 			throw new Error('no network in tests');
 		}) as typeof fetch),
@@ -166,6 +167,11 @@ export default defineConfig({
 	'src/pages/dev/[...stub].astro': '---\nexport const getStaticPaths = () => [];\n---\n',
 };
 
+const ALLOW_BUILDS_COMMENT = "# esbuild's install script runs: without this, pnpm 12's install (Railway's too) fails once a dependency brings esbuild in.";
+const RELEASE_AGE_COMMENT = "# caracms skips the release-age hold, so the site can take a caracms release on the day it's published.";
+/** The pnpm-workspace.yaml init makes on a pnpm site that has none (starlight-target Decision 6). */
+const PNPM_WORKSPACE = `${ALLOW_BUILDS_COMMENT}\nallowBuilds:\n  esbuild: true\n\n${RELEASE_AGE_COMMENT}\nminimumReleaseAgeExclude:\n  - caracms\n`;
+
 const SCHEMAS = ['schemas/pages.schema.json', 'schemas/shared.schema.json', 'schemas/site-settings.schema.json'];
 
 describe('weekend-bikes with --railway: the dry run, then --write, then again', () => {
@@ -197,6 +203,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 			...SCHEMAS.map((f) => `  add     ${f} (generated: caracms schemas)`),
 			...skillNames().map((n) => `  add     .claude/skills/${n}/SKILL.md`),
 			'  add     .claude/skills/.caracms.json',
+			'  add     pnpm-workspace.yaml',
 		]) {
 			assert.ok(dry.out.includes(`${line}\n`), `missing: ${line}\n${dry.out.slice(0, 1500)}`);
 		}
@@ -371,7 +378,12 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		assert.equal(site.status(), '');
 	});
 
-	test("pnpm's approval of caracms's skills is taken out, and said why (High-street coffee roaster: it failed Railway's install)", async () => {
+	test('the site kept its packageManager, and got the pnpm settings in a new pnpm-workspace.yaml (starlight-target Decision 6)', () => {
+		assert.equal(JSON.parse(site.read('package.json')).packageManager, 'pnpm@12.11.2');
+		assert.equal(site.read('pnpm-workspace.yaml'), PNPM_WORKSPACE);
+	});
+
+	test("pnpm's approval of caracms's skills is taken out, and said why (High-street coffee roaster: it failed Railway's install), in the same edit as the pnpm settings", async () => {
 		const workspace = 'minimumReleaseAgeExclude:\n  - caracms@0.8.3\npermissions:\n  caracms:\n    skills: true\n';
 		writeFileSync(join(site.root, 'pnpm-workspace.yaml'), workspace);
 		site.commit('pnpm approve');
@@ -380,7 +392,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		const r = await init(site, true);
 		assert.equal(r.code, 0, r.err);
 		assert.match(r.out, /pnpm-workspace\.yaml approved caracms's agent skills .* pnpm won't ask about caracms again\./);
-		assert.equal(site.read('pnpm-workspace.yaml'), 'minimumReleaseAgeExclude:\n  - caracms@0.8.3\n');
+		assert.equal(site.read('pnpm-workspace.yaml'), `minimumReleaseAgeExclude:\n  - caracms@0.8.3\n  ${RELEASE_AGE_COMMENT}\n  - caracms\n\n${ALLOW_BUILDS_COMMENT}\nallowBuilds:\n  esbuild: true\n`);
 		site.commit('re-init');
 		assert.equal((await init(site)).out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['self-hosted']}\n`);
 	});
@@ -989,5 +1001,179 @@ describe('withoutSkillsApproval: the pnpm-workspace.yaml shapes', () => {
 	test("a shape it can't follow: undefined, so init notes it", () => {
 		assert.equal(withoutSkillsApproval('permissions:\n  caracms: { skills: true }\n'), undefined);
 		assert.equal(withoutSkillsApproval('permissions: { caracms: { skills: true } }\n'), undefined);
+	});
+});
+
+describe("init's pnpm settings (starlight-target Decision 6, acceptance 9)", () => {
+	const withoutPackageManager = (files: Record<string, string>): Record<string, string> => {
+		const pkg = JSON.parse(files['package.json']);
+		delete pkg.packageManager;
+		return { ...files, 'package.json': `${JSON.stringify(pkg, null, 2)}\n` };
+	};
+
+	test('a new pnpm site with no pnpm-workspace.yaml: packageManager from pnpm, the file made with both keys; a second run changes nothing', async () => {
+		const site = makeSite('pnpm-new', withoutPackageManager(STATIC_SITE));
+		const dry = await init(site, false, false, { pnpmVersion: () => '12.4.0' });
+		assert.equal(dry.code, 0, dry.err);
+		assert.match(dry.out, /\n {2}add {5}pnpm-workspace\.yaml\n/);
+		assert.match(dry.out, /--- \/dev\/null\n\+\+\+ b\/pnpm-workspace\.yaml\n/);
+		assert.match(dry.out, /\+ {2}"packageManager": "pnpm@12\.4\.0"\n/);
+		assert.equal(site.status(), '');
+		const written = await init(site, true, false, { pnpmVersion: () => '12.4.0' });
+		assert.equal(written.code, 0, written.err);
+		assert.equal(JSON.parse(site.read('package.json')).packageManager, 'pnpm@12.4.0');
+		assert.equal(site.read('pnpm-workspace.yaml'), PNPM_WORKSPACE);
+		site.commit('caracms init');
+		let asked = false;
+		const again = await init(site, true, false, { pnpmVersion: () => ((asked = true), '99.0.0') });
+		assert.match(again.out, /^caracms init: nothing to do\./);
+		assert.ok(!asked, 'a packageManager is there: pnpm is not asked again');
+		assert.equal(site.status(), '');
+	});
+
+	test('the version comes from npm_config_user_agent when init runs under pnpm', async () => {
+		const site = makeSite('pnpm-agent', withoutPackageManager(STATIC_SITE));
+		const p = await plan(site.root, { mode: 'self-hosted', pnpmVersion: () => pnpmVersionOf({ npm_config_user_agent: 'pnpm/12.11.2 npm/? node/v24.1.0 darwin arm64' }, () => '1.0.0') });
+		const pkg = p.changes.find((c) => c.file === 'package.json');
+		assert.equal(JSON.parse(pkg.after).packageManager, 'pnpm@12.11.2');
+		assert.equal(pnpmVersionOf({ npm_config_user_agent: 'npm/11.0.0 node/v24.1.0' }, () => '12.3.1\n'), '12.3.1');
+		assert.equal(
+			pnpmVersionOf({}, () => {
+				throw new Error('no pnpm');
+			}),
+			null,
+		);
+		assert.equal(pnpmVersionOf({}, () => 'not a version'), null);
+	});
+
+	test("no version to be had: no packageManager, and a note saying what to add; the workspace keys still go in", async () => {
+		const site = makeSite('pnpm-noversion', withoutPackageManager(STATIC_SITE));
+		const r = await init(site, false, false, { pnpmVersion: () => null });
+		assert.equal(r.code, 0, r.err);
+		assert.ok(r.out.includes(`  - ${NO_PNPM_VERSION_NOTE}\n`), r.out);
+		assert.doesNotMatch(r.out, /\+ +"packageManager"/);
+		assert.match(r.out, /\n {2}add {5}pnpm-workspace\.yaml\n/);
+	});
+
+	test("an existing file: other keys, comments, the overrides block and the entries already there are kept, the approval goes, the keys go in beside them", async () => {
+		const site = makeSite('pnpm-existing', STATIC_SITE);
+		const workspace = [
+			'# The site is one package.',
+			'packages:',
+			'  - .',
+			'',
+			'# @astrojs/check needs the 1.x runtime.',
+			'overrides:',
+			"  '@emnapi/runtime': ^1.7.1",
+			'',
+			'minimumReleaseAge: 1440',
+			'minimumReleaseAgeExclude:',
+			'  - astro # trusted',
+			'allowBuilds:',
+			'  sharp: true',
+			'permissions:',
+			'  caracms:',
+			'    skills: true',
+			'',
+		].join('\n');
+		writeFileSync(join(site.root, 'pnpm-workspace.yaml'), workspace);
+		site.commit('the workspace');
+		let asked = false;
+		const p = await plan(site.root, { mode: 'self-hosted', pnpmVersion: () => ((asked = true), '1.0.0') });
+		assert.ok(!asked, 'the packageManager there is kept, so pnpm is not asked');
+		assert.equal(JSON.parse(p.changes.find((c) => c.file === 'package.json').after).packageManager, 'pnpm@12.11.2');
+		const edits = p.changes.filter((c) => c.file === 'pnpm-workspace.yaml');
+		assert.equal(edits.length, 1, 'one change to the file');
+		assert.equal(
+			edits[0].after,
+			[
+				'# The site is one package.',
+				'packages:',
+				'  - .',
+				'',
+				'# @astrojs/check needs the 1.x runtime.',
+				'overrides:',
+				"  '@emnapi/runtime': ^1.7.1",
+				'',
+				'minimumReleaseAge: 1440',
+				'minimumReleaseAgeExclude:',
+				'  - astro # trusted',
+				`  ${RELEASE_AGE_COMMENT}`,
+				'  - caracms',
+				'allowBuilds:',
+				'  sharp: true',
+				`  ${ALLOW_BUILDS_COMMENT}`,
+				'  esbuild: true',
+				'',
+			].join('\n'),
+		);
+		assert.ok(p.notes.some((n) => n.startsWith("pnpm-workspace.yaml approved caracms's agent skills")));
+		assert.equal((await init(site, true)).code, 0);
+		site.commit('init');
+		const again = await plan(site.root, { mode: 'self-hosted' });
+		assert.ok(!again.changes.some((c) => c.file === 'pnpm-workspace.yaml'), 'a second run changes nothing');
+		assert.ok(again.done.includes('pnpm-workspace.yaml (allowBuilds, minimumReleaseAgeExclude)'));
+	});
+
+	test("a shape init can't follow (a flow-style list, allowBuilds: {}): the file is left alone, with the lines to add", async () => {
+		const site = makeSite('pnpm-flow', STATIC_SITE);
+		const workspace = 'minimumReleaseAgeExclude: [astro]\nallowBuilds: {}\n';
+		writeFileSync(join(site.root, 'pnpm-workspace.yaml'), workspace);
+		site.commit('the workspace');
+		const p = await plan(site.root, { mode: 'self-hosted' });
+		assert.ok(!p.changes.some((c) => c.file === 'pnpm-workspace.yaml'));
+		assert.deepEqual(
+			p.notes.filter((n) => n.startsWith('pnpm-workspace.yaml')),
+			[
+				"pnpm-workspace.yaml: init can't follow its `allowBuilds` (line 2: `allowBuilds: {}`), so it leaves the file alone. Add `esbuild: true` to it by hand. esbuild's install script runs: without this, pnpm 12's install (Railway's too) fails once a dependency brings esbuild in.",
+				"pnpm-workspace.yaml: init can't follow its `minimumReleaseAgeExclude` (line 1: `minimumReleaseAgeExclude: [astro]`), so it leaves the file alone. Add `- caracms` to it by hand. caracms skips the release-age hold, so the site can take a caracms release on the day it's published.",
+			],
+		);
+	});
+
+	test('withPnpmSettings: the shapes', () => {
+		assert.deepEqual(withPnpmSettings(null), { text: PNPM_WORKSPACE, notes: [] });
+		assert.deepEqual(withPnpmSettings(''), { text: PNPM_WORKSPACE, notes: [] });
+		assert.deepEqual(withPnpmSettings(PNPM_WORKSPACE), { text: PNPM_WORKSPACE, notes: [] }, 'a second run: the same text');
+		// Already there, in flow style or quoted: nothing to add, nothing to say.
+		const flow = "allowBuilds: { esbuild: true, sharp: true }\nminimumReleaseAgeExclude: ['caracms', astro]\n";
+		assert.deepEqual(withPnpmSettings(flow), { text: flow, notes: [] });
+		const quoted = "allowBuilds:\n  'esbuild': false\nminimumReleaseAgeExclude:\n- \"caracms\"\n";
+		assert.deepEqual(withPnpmSettings(quoted), { text: quoted, notes: [] }, "esbuild: false is the site's own call, kept");
+		// A list at the key's own indent gets the entry at that indent; a file without a final newline gets one.
+		assert.equal(withPnpmSettings('allowBuilds:\n  esbuild: true\nminimumReleaseAgeExclude:\n- astro').text, `allowBuilds:\n  esbuild: true\nminimumReleaseAgeExclude:\n- astro\n${RELEASE_AGE_COMMENT}\n- caracms`);
+		// caracms@0.8.3 exempts one version, not caracms: the name goes in beside it.
+		assert.match(withPnpmSettings('minimumReleaseAgeExclude:\n  - caracms@0.8.3\n').text ?? '', /\n {2}- caracms@0\.8\.3\n {2}# caracms skips[^\n]*\n {2}- caracms\n/);
+		// A list under allowBuilds is a shape it can't follow; the other key is named too, and nothing is added.
+		const list = 'allowBuilds:\n  - esbuild\n';
+		const r = withPnpmSettings(list);
+		assert.equal(r.text, list);
+		assert.equal(r.notes.length, 2);
+		assert.match(r.notes[0], /^pnpm-workspace\.yaml: init can't follow its `allowBuilds` \(line 1: `allowBuilds:`\)/);
+		assert.match(r.notes[1], /^pnpm-workspace\.yaml: add `- caracms` under `minimumReleaseAgeExclude:` by hand too/);
+	});
+
+	test('an npm site gets none of it: no packageManager, no pnpm-workspace.yaml, pnpm never asked', async () => {
+		const files = withoutPackageManager(STATIC_SITE);
+		delete files['pnpm-lock.yaml'];
+		files['package-lock.json'] = '{ "lockfileVersion": 3 }\n';
+		const site = makeSite('npm-none', files);
+		let asked = false;
+		const p = await plan(site.root, { mode: 'self-hosted', pnpmVersion: () => ((asked = true), '12.0.0') });
+		assert.ok(!asked);
+		assert.ok(!p.changes.some((c) => c.file === 'pnpm-workspace.yaml'));
+		assert.equal(JSON.parse(p.changes.find((c) => c.file === 'package.json').after).packageManager, undefined);
+		assert.ok(!p.notes.some((n) => /pnpm-workspace|packageManager/.test(n)));
+	});
+});
+
+describe('the Railway templates (starlight-target Decision 7, acceptance 10)', () => {
+	test("Redis isn't set to sleep in either: adding it to a live Redis recreates it", () => {
+		for (const name of ['railway-cloud.ts.txt', 'railway.ts.txt']) {
+			const text = readFileSync(join(packageRoot, 'bin/templates', name), 'utf8');
+			assert.doesNotMatch(text, /kv\.deploy/, name);
+			assert.match(text, /const kv = redis\("Redis", \{ region: REGION \}\);/, name);
+		}
+		assert.doesNotMatch(readFileSync(join(packageRoot, 'bin/templates/railway-cloud.ts.txt'), 'utf8'), /sleepApplication/);
 	});
 });

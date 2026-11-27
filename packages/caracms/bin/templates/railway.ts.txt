@@ -46,8 +46,6 @@ export default defineRailway(() => {
 
   // The editor's drafts and sessions.
   const kv = redis("Redis", { region: REGION });
-  // Sleeps when idle. redis() takes only a region, so it's set on the node.
-  kv.deploy = { ...kv.deploy, sleepApplication: true };
 
   const imgproxy = service("imgproxy", {
     // Pinned to an exact release, no auto updates.

@@ -29,8 +29,6 @@ const START_COMMAND = "{{START}}";
 export default defineRailway(() => {
   // The editor's drafts and sessions.
   const kv = redis("Redis", { region: REGION });
-  // Sleeps when idle. redis() takes only a region, so it's set on the node.
-  kv.deploy = { ...kv.deploy, sleepApplication: true };
 
   const site = service("site", {
     source: github(REPO, { branch: "main", checkSuites: false }),

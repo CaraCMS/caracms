@@ -14,7 +14,7 @@ import type { ScreenshotData } from './screenshot.ts';
 type Props = BlockProps<ScreenshotData>;
 const { block, cms } = Astro.props;
 const capture = block.capture?.trim() ?? '';
-// An empty alt falls back to what the picture was meant to show (Acceptance 12).
+// An empty alt falls back to what the picture was meant to show.
 const image = block.image && 'key' in block.image && !block.image.alt.trim() && !block.image.decorative ? { ...block.image, alt: capture } : block.image;
 ---
 

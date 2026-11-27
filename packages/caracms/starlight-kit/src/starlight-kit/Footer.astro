@@ -1,0 +1,34 @@
+---
+/**
+ * Starlight's footer, unchanged, plus a quiet link to `/llms.txt` (injected
+ * by integration.ts): the site's pages listed for AI tools, each linking to its Markdown.
+ * (The MCP server's entry point is the page actions' "Use with AI" menu, not here.)
+ *
+ * Assumes: registered as Starlight's `Footer` override (`components: { Footer: … }` in
+ * astro.config). Nothing here is site-specific.
+ */
+import Default from '@astrojs/starlight/components/Footer.astro';
+---
+
+<Default {...Astro.props} />
+<p class="llms-link not-content">
+	<a href="/llms.txt">llms.txt</a> · <a href="/llms-full.txt">llms-full.txt</a>
+	<span>: this site for AI tools</span>
+</p>
+
+<style>
+	@layer starlight.components {
+		.llms-link {
+			margin-block: 2rem 0;
+			text-align: center;
+			font-size: var(--sl-text-xs);
+			color: var(--sl-color-gray-3);
+		}
+		.llms-link a {
+			color: inherit;
+		}
+		.llms-link a:hover {
+			color: var(--sl-color-white);
+		}
+	}
+</style>

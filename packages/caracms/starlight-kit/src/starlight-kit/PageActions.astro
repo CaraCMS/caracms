@@ -1,0 +1,247 @@
+---
+/**
+ * The page's actions, under its title: a "Copy page" button (the page's `.md` twin onto the
+ * clipboard, for pasting into an AI chat) and a "Use with AI" menu: it points readers at
+ * the twins (llms.ts).
+ *
+ * The menu has two groups, so a one-off question isn't mistaken for a connection:
+ * - **This page**: "Ask Claude" / "Ask ChatGPT" (a new chat pointed at the twin).
+ * - **All of <site>**, only with `starlightKit({ mcp: true })`:
+ *   "Connect to Claude" (Claude's install link, mcp/links.ts), "Connect to ChatGPT" (the setup
+ *   page's ChatGPT steps; ChatGPT has no install link) and "Copy connector URL".
+ *
+ * - Drawn by DocsPage only on the public site and only for a page with a twin (llms.ts →
+ *   markdownPages); not in the editor's preview, where a draft's twin doesn't exist yet.
+ * - The menu is a <details>, so it opens without script; the script closes it on Escape, on a
+ *   click outside it, and after a choice.
+ * - The copy fetches the twin on click. It hands the clipboard a ClipboardItem holding the
+ *   fetch's promise, so Safari keeps the click's permission while the fetch runs; browsers
+ *   without ClipboardItem fall back to writeText after the fetch.
+ * - One listener on `document`, by `data-copy-markdown` / `data-copy-text`, so nothing needs
+ *   wiring per button.
+ *
+ * Nothing here is site-specific: the site's name comes in as a prop; Starlight's colours and
+ * sizes only.
+ */
+import { Icon } from '@astrojs/starlight/components';
+import { claudeInstallUrl, mcpEndpoint } from './mcp/links.ts';
+
+type Props = {
+	href: string;
+	siteUrl: string;
+	/** The site's name (Home's title) when `/mcp` is on; null hides the "All of …" group. */
+	mcpName: string | null;
+};
+const { href, siteUrl, mcpName } = Astro.props;
+// "Ask Claude" and "Ask ChatGPT" open a new chat with this prompt typed in, pointing the AI at
+// the page's `.md` twin by its public address (caracms's SITE_URL; the dev server's own in dev,
+// which an AI can't reach, so try these on a built site).
+const prompt = `Read ${siteUrl}${href} so I can ask you questions about it.`;
+const ask = [
+	{ label: 'Ask Claude', url: `https://claude.ai/new?q=${encodeURIComponent(prompt)}` },
+	{ label: 'Ask ChatGPT', url: `https://chatgpt.com/?hints=search&q=${encodeURIComponent(prompt)}` },
+];
+const endpoint = mcpEndpoint(siteUrl);
+---
+
+<div class="page-actions not-content">
+	<button type="button" class="page-action" data-copy-markdown={href} data-copy-label="Copy page">
+		<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+			<rect x="9" y="9" width="12" height="12" rx="2"></rect>
+			<path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"></path>
+		</svg>
+		<span data-label>Copy page</span>
+	</button>
+	<details class="ai-menu" data-ai-menu>
+		<summary class="page-action">
+			<span>Use with AI</span>
+			<Icon name="down-caret" size="0.9rem" class="ai-caret" />
+		</summary>
+		<div class="ai-panel">
+			<p class="ai-heading">This page</p>
+			{
+				ask.map(({ label, url }) => (
+					<a class="ai-item" href={url} target="_blank" rel="noopener noreferrer">
+						<span>{label}</span>
+						<Icon name="external" size="0.85rem" />
+					</a>
+				))
+			}
+			{
+				mcpName && (
+					<>
+						<p class="ai-heading">All of {mcpName}</p>
+						<p class="ai-why">Connect once, and it answers your questions from this help.</p>
+						<a class="ai-item" href={claudeInstallUrl(mcpName, endpoint)} target="_blank" rel="noopener noreferrer">
+							<span>Connect to Claude</span>
+							<Icon name="external" size="0.85rem" />
+						</a>
+						<a class="ai-item" href="/mcp#chatgpt">
+							<span>Connect to ChatGPT</span>
+						</a>
+						<button type="button" class="ai-item" data-copy-text={endpoint} data-copy-label="Copy connector URL">
+							<span data-label>Copy connector URL</span>
+						</button>
+					</>
+				)
+			}
+		</div>
+	</details>
+</div>
+
+<script>
+	async function copy(button: HTMLButtonElement) {
+		const label = button.querySelector('[data-label]')!;
+		const href = button.dataset.copyMarkdown;
+		try {
+			if (href) {
+				const text = fetch(href).then((response) => {
+					if (!response.ok) throw new Error(`${href}: ${response.status}`);
+					return response.text();
+				});
+				if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+					const blob = text.then((t) => new Blob([t], { type: 'text/plain' }));
+					await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+				} else {
+					await navigator.clipboard.writeText(await text);
+				}
+			} else {
+				await navigator.clipboard.writeText(button.dataset.copyText ?? '');
+			}
+			label.textContent = 'Copied';
+		} catch (error) {
+			console.error(error);
+			label.textContent = 'Couldn’t copy';
+		}
+		setTimeout(() => (label.textContent = button.dataset.copyLabel ?? ''), 2000);
+	}
+
+	const menus = () => document.querySelectorAll<HTMLDetailsElement>('details[data-ai-menu][open]');
+
+	document.addEventListener('click', (event) => {
+		const target = event.target as Element | null;
+		const button = target?.closest<HTMLButtonElement>('button[data-copy-markdown], button[data-copy-text]');
+		if (button) void copy(button);
+		for (const menu of menus()) {
+			// A click outside closes it; a link inside closes it too (a copy keeps it open for "Copied").
+			if (!menu.contains(target) || target?.closest('a.ai-item')) menu.open = false;
+		}
+	});
+	document.addEventListener('keydown', (event) => {
+		if (event.key !== 'Escape') return;
+		for (const menu of menus()) {
+			menu.open = false;
+			menu.querySelector('summary')?.focus();
+		}
+	});
+</script>
+
+<style>
+	@layer starlight.components {
+		.page-actions {
+			position: relative;
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.5rem;
+			margin-block-end: 1.5rem;
+		}
+		.page-action {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.4rem;
+			padding: 0.3rem 0.7rem;
+			border: 1px solid var(--sl-color-gray-5);
+			border-radius: 999px;
+			background: transparent;
+			color: var(--sl-color-gray-2);
+			font: inherit;
+			font-size: var(--sl-text-xs);
+			line-height: 1.4;
+			text-decoration: none;
+			cursor: pointer;
+		}
+		.page-action:hover,
+		.ai-menu[open] > .page-action {
+			border-color: var(--sl-color-gray-4);
+			color: var(--sl-color-white);
+		}
+		.page-action:focus-visible,
+		.ai-item:focus-visible {
+			outline: 2px solid var(--sl-color-accent);
+			outline-offset: 2px;
+		}
+		.ai-menu > summary {
+			list-style: none;
+		}
+		.ai-menu > summary::-webkit-details-marker {
+			display: none;
+		}
+		.ai-caret {
+			transition: transform 0.15s ease;
+		}
+		.ai-menu[open] .ai-caret {
+			transform: rotate(180deg);
+		}
+		/* Anchored to the row, not the button, so it never runs off a phone's right edge. */
+		.ai-panel {
+			position: absolute;
+			inset-block-start: calc(100% + 0.4rem);
+			inset-inline-start: 0;
+			z-index: 10;
+			display: flex;
+			flex-direction: column;
+			width: min(17rem, 100%);
+			padding: 0.35rem;
+			border: 1px solid var(--sl-color-gray-5);
+			border-radius: 0.6rem;
+			background: var(--sl-color-bg);
+			box-shadow: var(--sl-shadow-md);
+		}
+		.ai-heading {
+			margin: 0;
+			padding: 0.5rem 0.6rem 0.2rem;
+			color: var(--sl-color-gray-3);
+			font-size: var(--sl-text-2xs, 0.75rem);
+			font-weight: 600;
+			letter-spacing: 0.02em;
+			text-transform: uppercase;
+		}
+		.ai-heading:not(:first-child) {
+			margin-block-start: 0.3rem;
+			border-block-start: 1px solid var(--sl-color-gray-6);
+			padding-block-start: 0.7rem;
+		}
+		.ai-why {
+			margin: 0;
+			padding: 0 0.6rem 0.3rem;
+			color: var(--sl-color-gray-3);
+			font-size: var(--sl-text-xs);
+			line-height: 1.4;
+		}
+		.ai-item {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 0.5rem;
+			margin: 0;
+			padding: 0.45rem 0.6rem;
+			border: 0;
+			border-radius: 0.4rem;
+			background: transparent;
+			color: var(--sl-color-gray-1);
+			font: inherit;
+			font-size: var(--sl-text-sm);
+			text-align: start;
+			text-decoration: none;
+			cursor: pointer;
+		}
+		.ai-item:hover {
+			background: var(--sl-color-gray-6);
+			color: var(--sl-color-white);
+		}
+		.ai-item :global(svg) {
+			color: var(--sl-color-gray-3);
+			flex: none;
+		}
+	}
+</style>

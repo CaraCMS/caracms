@@ -20,17 +20,25 @@ import Blocks from 'caracms/components/Blocks.astro';
 import { pageHeadings } from 'caracms/content';
 import type { PageProps } from 'caracms/document';
 import { site } from 'virtual:caracms/config';
-import { groupLabels } from 'virtual:starlight-kit/config';
+import { build } from 'virtual:caracms/public';
+import { groupLabels, mcp } from 'virtual:starlight-kit/config';
+import { markdownPages, markdownUrl } from './llms.ts';
+import PageActions from './PageActions.astro';
 import { sidebarFrom } from './sidebar.ts';
 
 type Props = PageProps;
-const { document, collection, preview = false, listPage, read } = Astro.props;
+const { document, collection, preview = false, listPage, read, path } = Astro.props;
+// The page actions ("Copy page", "Use with AI"), on the public site, for a page with a `.md` twin.
+const hasTwin = !preview && path !== null && (await markdownPages(read)).some((entry) => entry.url === path);
 const title = 'title' in document && typeof document.title === 'string' ? document.title : '';
 const description = (document as { seo?: { description?: string } }).seo?.description || undefined;
 const sidebar = await sidebarFrom(read, { groupLabels });
+// The site's name for the "Use with AI" menu's connect group (Home's title, as /mcp uses), when /mcp is on.
+const mcpName = hasTwin && mcp ? ((await read.document('pages', 'index'))?.title ?? null) : null;
 const headings = await pageHeadings(site, document, { collection, read });
 ---
 
 <StarlightPage frontmatter={{ title, description }} sidebar={sidebar} headings={headings}>
+	{hasTwin && <PageActions href={markdownUrl(path!)} siteUrl={build.siteUrl ?? Astro.url.origin} mcpName={mcpName} />}
 	<Blocks document={document} collection={collection} preview={preview} listPage={listPage} />
 </StarlightPage>

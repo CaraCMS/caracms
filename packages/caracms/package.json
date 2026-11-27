@@ -42,7 +42,7 @@
   ],
   "scripts": {
     "test": "pnpm run test:unit && pnpm run test:browser && pnpm run test:visual",
-    "test:unit": "node --test --experimental-strip-types $(find test starlight-kit/test -name '*.test.ts' ! -name '*.browser.test.ts' ! -name '*.visual.test.ts' ! -name '*.release.test.ts' | sort)",
+    "test:unit": "node --test --experimental-strip-types $(find test starlight-kit/test -name '*.test.ts' ! -name '*.browser.test.ts' ! -name '*.visual.test.ts' ! -name '*.release.test.ts' ! -path 'starlight-kit/test/site/*' | sort)",
     "test:browser": "node --test --experimental-strip-types --test-concurrency=2 $(find test -name '*.browser.test.ts' | sort)",
     "test:visual": "node --test --experimental-strip-types --test-concurrency=3 $(find test -name '*.visual.test.ts' | sort)",
     "check": "tsc --noEmit -p tsconfig.json && astro check --root .",
@@ -71,12 +71,15 @@
     "@astrojs/node": "^11.1.7",
     "@astrojs/react": "^6.0.6",
     "@astrojs/starlight": "0.42.10",
+    "@modelcontextprotocol/server": "2.4.0",
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "ajv": "^8.20.0",
     "astro": "^7.3.8",
     "playwright-core": "1.63.0",
-    "typescript": "^6.0.3"
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "zod": "^4.6.7"
   }
 }

@@ -103,3 +103,14 @@ test('steps carry on from their start, and read back with it', () => {
 	assert.equal(md, '# Resumed\n\n3. Three.\n4. Four.\n');
 	assert.deepEqual(markdownToPage(md).blocks, resumed.blocks);
 });
+
+test('an "Ask your AI" block is one line pointing at the setup page, with its words or the general ones', () => {
+	const notes: WriterNote[] = [];
+	const md = pageToMarkdown(
+		entryOf({ title: 'T', blocks: [{ type: 'askAi', title: 'Ask *your* AI', body: 'Connect it\nonce.' }, { type: 'askAi' }] }),
+		{ report: (n) => notes.push(n) },
+	);
+	assert.match(md, /^\*\*Ask \\\*your\\\* AI\*\* Connect it once\. \[Set it up\]\(\/mcp\)$/m);
+	assert.match(md, /^\*\*Ask your AI about this help\*\* Connect Claude or ChatGPT once, .+ \[Set it up\]\(\/mcp\)$/m);
+	assert.deepEqual(notes, []);
+});

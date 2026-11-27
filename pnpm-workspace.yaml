@@ -2,3 +2,8 @@
 packages:
   - packages/*
   - starter
+
+# pnpm 12 blocks dependency build scripts unless approved here; tsx (the docs kit's tests)
+# brings esbuild in, and without its build the install exits 1.
+allowBuilds:
+  esbuild: true

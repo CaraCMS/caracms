@@ -1,0 +1,105 @@
+---
+/**
+ * The "Ask your AI" block (ask-ai.ts): its title and text, a "Connect to Claude" button
+ * (Claude's install link, ../mcp/links.ts), a "Connect to ChatGPT" button (the setup page's
+ * ChatGPT steps) and a link to the setup page. Draws nothing with `/mcp` off.
+ *
+ * The connector's name is Home's title and its address the site's public one plus `/mcp`, as
+ * the page actions and `/mcp` use.
+ */
+import Block from 'caracms/components/Block.astro';
+import Text from 'caracms/components/Text.astro';
+import { contentReader } from 'caracms/content';
+import type { BlockProps } from 'caracms/document';
+import { site } from 'virtual:caracms/config';
+import { build } from 'virtual:caracms/public';
+import { mcp } from 'virtual:starlight-kit/config';
+import { claudeInstallUrl, mcpEndpoint } from '../mcp/links.ts';
+import { ASK_AI_BODY, ASK_AI_TITLE, type AskAiData } from './ask-ai.ts';
+
+type Props = BlockProps<AskAiData>;
+const { block, cms } = Astro.props;
+const name = mcp ? ((await contentReader(site).document('pages', 'index'))?.title ?? 'Docs') : '';
+const endpoint = mcpEndpoint(build.siteUrl ?? Astro.url.origin);
+---
+
+{
+	mcp && (
+		<Block cms={cms} as="div">
+			<div class="ask-ai not-content">
+				<Text cms={cms} field="title" value={block.title || ASK_AI_TITLE} as="p" class="ask-ai-title" />
+				<Text cms={cms} field="body" value={block.body || ASK_AI_BODY} as="p" class="ask-ai-body" />
+				<div class="ask-ai-actions">
+					<a class="ask-ai-button primary" href={claudeInstallUrl(name, endpoint)} target="_blank" rel="noopener noreferrer">
+						Connect to Claude
+					</a>
+					<a class="ask-ai-button" href="/mcp#chatgpt">
+						Connect to ChatGPT
+					</a>
+					<a class="ask-ai-more" href="/mcp">
+						How it works
+					</a>
+				</div>
+			</div>
+		</Block>
+	)
+}
+
+<style>
+	@layer starlight.components {
+		.ask-ai {
+			margin-block: 1.5rem;
+			padding: 1.1rem 1.25rem;
+			border: 1px solid var(--sl-color-gray-5);
+			border-radius: 0.75rem;
+			background: var(--sl-color-gray-6);
+		}
+		.ask-ai-title {
+			margin: 0 0 0.35rem;
+			color: var(--sl-color-white);
+			font-size: var(--sl-text-lg);
+			font-weight: 600;
+			line-height: 1.3;
+		}
+		.ask-ai-body {
+			margin: 0 0 1rem;
+			color: var(--sl-color-gray-2);
+		}
+		.ask-ai-actions {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 0.6rem 0.75rem;
+		}
+		.ask-ai-button {
+			display: inline-flex;
+			align-items: center;
+			padding: 0.45rem 0.9rem;
+			border: 1px solid var(--sl-color-gray-4);
+			border-radius: 999px;
+			color: var(--sl-color-white);
+			font-size: var(--sl-text-sm);
+			font-weight: 600;
+			text-decoration: none;
+		}
+		.ask-ai-button:hover {
+			border-color: var(--sl-color-gray-2);
+		}
+		.ask-ai-button.primary {
+			border-color: var(--sl-color-accent);
+			background: var(--sl-color-accent);
+			color: var(--sl-color-black);
+		}
+		.ask-ai-button.primary:hover {
+			background: var(--sl-color-accent-high);
+			border-color: var(--sl-color-accent-high);
+		}
+		.ask-ai-more {
+			color: var(--sl-color-gray-3);
+			font-size: var(--sl-text-sm);
+		}
+		.ask-ai-more:hover {
+			color: var(--sl-color-white);
+		}
+	}
+</style>

@@ -12,6 +12,7 @@
  * - table: a GFM table, padded to its widest row. A cell's paragraphs are joined with
  *   `<br><br>`, its line breaks and list items with `<br>` (a list is flattened to lines:
  *   reported through `options.report`, not an error).
+ * - askAi: one line, `**Title** Text [Set it up](/mcp)`.
  * - screenshot: with a picture, `![alt](url)` (alt from the image, else "What to capture")
  *   and its caption on the next line in italics; without one, left out.
  * - A block type the writer doesn't know is left out and reported.
@@ -22,6 +23,7 @@
  */
 import type { ReadEntry } from 'caracms/document';
 import { settingsImageUrl } from 'caracms/content';
+import { ASK_AI_BODY, ASK_AI_TITLE } from '../blocks/ask-ai.ts';
 import { stepsStart } from '../blocks/steps.ts';
 import { escapeMarkdownText, runsToMarkdown, runsPlain, type Run } from './inline.ts';
 
@@ -171,6 +173,13 @@ export function pageToMarkdown(entry: ReadEntry, options: PageToMarkdownOptions 
 				const url = imageUrl(image as { key: string });
 				const caption = typeof d.caption === 'string' ? d.caption.trim() : '';
 				out.push(`![${alt.replace(/[\\[\]]/g, (c) => `\\${c}`)}](${url.replace(/ /g, '%20').replace(/\)/g, '%29')})${caption ? `\n*${escapeMarkdownText(caption)}*` : ''}`);
+				break;
+			}
+			case 'askAi': {
+				// One line pointing at the setup page (blocks/ask-ai.ts).
+				const title = (typeof d.title === 'string' && d.title.trim()) || ASK_AI_TITLE;
+				const body = (typeof d.body === 'string' && d.body.trim()) || ASK_AI_BODY;
+				out.push(`**${escapeMarkdownText(title)}** ${escapeMarkdownText(body.replace(/\s+/g, ' '))} [Set it up](/mcp)`);
 				break;
 			}
 			default:

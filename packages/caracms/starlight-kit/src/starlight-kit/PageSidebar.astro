@@ -1,0 +1,70 @@
+---
+/**
+ * Starlight's right-hand column (the "On this page" table of contents), unchanged, plus an
+ * "Ask your AI" card under it when `/mcp` is on: what connecting Claude or ChatGPT gets you,
+ * and a link to the setup page (`/mcp`). Wide screens only, like the table of contents; on a
+ * phone the page actions' "Use with AI" menu is the way in.
+ *
+ * The words name the product from `starlightKit({ mcp: { product } })`, else stay general.
+ *
+ * Assumes: registered as Starlight's `PageSidebar` override (`components: { PageSidebar: … }`
+ * in astro.config). Nothing here is site-specific.
+ */
+import Default from '@astrojs/starlight/components/PageSidebar.astro';
+import { mcp, mcpProduct } from 'virtual:starlight-kit/config';
+
+const heading = mcpProduct ? `Ask your AI about ${mcpProduct}` : 'Ask your AI';
+---
+
+<Default />
+{
+	mcp && (
+		<div class="ai-card-panel sl-hidden lg:sl-block not-content">
+			<aside class="ai-card" aria-label={heading}>
+				<p class="ai-card-title">{heading}</p>
+				<p class="ai-card-text">Connect Claude or ChatGPT once, and it answers your questions from this help, with a link to the page.</p>
+				<a class="ai-card-link" href="/mcp">
+					Set it up <span aria-hidden="true">→</span>
+				</a>
+			</aside>
+		</div>
+	)
+}
+
+<style>
+	@layer starlight.components {
+		.ai-card-panel {
+			padding: 0 var(--sl-sidebar-pad-x) 1rem;
+		}
+		.ai-card {
+			width: calc(var(--sl-sidebar-width) - 2 * var(--sl-sidebar-pad-x));
+			max-width: 100%;
+			padding: 0.85rem 0.9rem;
+			border: 1px solid var(--sl-color-gray-5);
+			border-radius: 0.6rem;
+			background: var(--sl-color-gray-6);
+		}
+		.ai-card-title {
+			margin: 0 0 0.3rem;
+			color: var(--sl-color-white);
+			font-size: var(--sl-text-sm);
+			font-weight: 600;
+			line-height: 1.3;
+		}
+		.ai-card-text {
+			margin: 0 0 0.6rem;
+			color: var(--sl-color-gray-2);
+			font-size: var(--sl-text-xs);
+			line-height: 1.5;
+		}
+		.ai-card-link {
+			color: var(--sl-color-text-accent);
+			font-size: var(--sl-text-xs);
+			font-weight: 600;
+			text-decoration: none;
+		}
+		.ai-card-link:hover {
+			text-decoration: underline;
+		}
+	}
+</style>

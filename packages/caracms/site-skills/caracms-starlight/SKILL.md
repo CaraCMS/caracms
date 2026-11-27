@@ -1,6 +1,6 @@
 ---
 name: caracms-starlight
-description: Put CaraCMS on an Astro Starlight docs site — CaraCMS pages drawn inside Starlight's `<StarlightPage>`, with the docs kit (`src/starlight-kit/`) for the sidebar from the page tree, the table of contents from heading ids, docs blocks (text, aside, steps, table, screenshot), `.md` twins and `llms.txt`, and the fixes Starlight's search and theme select need in the editor's preview. Use only on a site with `@astrojs/starlight` in its astro.config; skip it on every other caracms site.
+description: Put CaraCMS on an Astro Starlight docs site — CaraCMS pages drawn inside Starlight's `<StarlightPage>`, with the docs kit (`src/starlight-kit/`) for the sidebar from the page tree, the table of contents from heading ids, docs blocks (text, aside, steps, table, screenshot, Ask your AI), `.md` twins, `llms.txt`, an optional `/mcp` server, and the fixes Starlight's search and theme select need in the editor's preview. Use only on a site with `@astrojs/starlight` in its astro.config; skip it on every other caracms site.
 ---
 
 # CaraCMS on a Starlight site
@@ -30,11 +30,51 @@ copies it in (step 3): the site owns its copy. Each kit file opens with a commen
 what it does and what it assumes; read those rather than guessing.
 
 **Needs** a caracms that exports `pageHeadings` and `headingId` from `caracms/content` and
-has `media({ altFrom })` (0.14.0 or later), and Starlight 0.42.
+has `media({ altFrom })` (0.14.0 or later), and Starlight 0.42. The Footer, the page actions,
+the Ask your AI card, `/mcp` and the test harness (sections 3 and 5) need the caracms release
+that ships them (0.22.0 or later); `npm create caracms` checks for it.
 
-## 1. Setup, in order
+## 1. Setup
 
-Commands run from the site's root (`pnpm caracms …`, or `npx caracms …`).
+**A new docs site is one command:**
+
+```sh
+npm create caracms -- --template docs --title "My Docs" --cloud
+```
+
+(`pnpm create caracms`, `yarn create caracms` and `bun create caracms` work too, without the
+`--`.) `--title "<words>"` is the site's title; left out, it comes from the folder name.
+`--cloud` or `--standalone` says where the site runs, `--deploy railway|none` where it's
+deployed, `--pm pnpm|npm|yarn|bun` the package manager. `--dry-run` prints the commands and
+runs none.
+
+It makes two commits, with a clean tree after the second. The first is Starlight's template
+emptied, with caracms installed. The second is `caracms init` and then everything below:
+
+- **Starlight pinned exact**, to the version caracms tests its kit against (read from
+  caracms's own `package.json`), and the Astro that fits both it and caracms.
+- **The kit** copied to `src/starlight-kit/` and its tests to `test/`, and `caracms.config.ts`
+  from the kit's, with `services` set from your answer. init's page component and text block
+  are gone, and `caracms schemas` has run.
+- **`astro.config.mjs`**, written whole: the Node adapter, `caracms(site)` first,
+  `starlightKit({ mcp: true })`, then `starlight({ title, customCss, components })` with the
+  kit's Search, ThemeSelect, Footer and PageSidebar.
+- **`src/styles/site.css`**, the site's look, with asides drawn as a thin border and a wash.
+- **Content:** Home, two sample pages in a `guides/` folder with no page of its own, and Site
+  Settings' `brand.name` and `pageOrder`. Home has the Ask your AI box.
+- **`package.json`:** the scripts (`dev`, `build`, `check`, `start`, `test`), the dependencies
+  and dev dependencies below, and the `@emnapi/runtime` override in the package manager's form.
+- **Tests:** the kit's, and a sample test (`test/site/sample.test.ts`) that builds the site and
+  checks the sample pages on it. Delete or edit it with the samples.
+- **`.claude/launch.json`**, **a `CLAUDE.md` top** above init's block, **`docs/decisions.md`**
+  and **`README.md`**.
+
+What it leaves for you: a cloud site needs `CARACMS_CLOUD_KEY` in `.env` before it builds
+(section 7), and the title is in three places (astro.config's `starlight({ title })`, Home's
+title, Site Settings' `brand.name`): change all three together.
+
+**The steps below are for a Starlight site that already exists.** They are what the command
+does, in order. Commands run from the site's root (`pnpm caracms …`, or `npx caracms …`).
 
 1. **A Starlight site, its sample pages gone.** Start from Starlight (its template or by
    hand), delete everything in `src/content/docs/` and keep the folder with a `.gitkeep`.
@@ -70,6 +110,12 @@ Commands run from the site's root (`pnpm caracms …`, or `npx caracms …`).
    pnpm install                         # it adds @astrojs/node
    ```
 
+   On a pnpm site, `init --write` also sets what pnpm needs: `packageManager` in
+   `package.json`, `allowBuilds` for esbuild and `minimumReleaseAgeExclude` for caracms in
+   `pnpm-workspace.yaml`. Read its output rather than adding them by hand. (Without
+   `minimumReleaseAgeExclude`, pnpm holds a new caracms release back for a day. Without
+   `allowBuilds`, pnpm 12 fails the install of `tsx` in step 8.)
+
    `init` ends by pointing at the caracms-adopt skill. Ignore that on a Starlight site:
    there are no existing pages to bring in, so go straight to step 3.
 
@@ -88,9 +134,9 @@ Commands run from the site's root (`pnpm caracms …`, or `npx caracms …`).
    at exactly that path.** The blocks name their components by path from the site's root
    (`'src/starlight-kit/blocks/Text.astro'`), so the folder can't move without editing them.
    Copy the kit's tests beside it: `node_modules/caracms/starlight-kit/test/` to `test/`
-   (`test/kit/`, and `read.test.ts`, `write.test.ts` and `site.ts` in `test/markdown/`).
-   They import the site's `caracms.config.ts` from step 4, and run through `tsx` (step 8
-   has the script and why plain Node won't run them). The package's own
+   (`test/kit/`, `read.test.ts`, `write.test.ts` and `site.ts` in `test/markdown/`, and the
+   built-site harness `test/site/harness.ts`). They import the site's `caracms.config.ts` from
+   step 4, and run through `tsx` (step 8 has the script and why plain Node won't run them). The package's own
    `starlight-kit/caracms.config.ts` is the small config those tests ran against there; the
    site's own replaces it, so don't copy it.
 
@@ -122,27 +168,42 @@ Commands run from the site's root (`pnpm caracms …`, or `npx caracms …`).
    `pnpm caracms schemas` so the editor's schemas match. Don't add `settings.fields`:
    Site Settings' `brand` colours the editor only, never the public site.
 
-5. **Add the kit's integration and the two overrides** in `astro.config.mjs`:
+5. **Add the kit's integration and its four component overrides** in `astro.config.mjs`:
 
    ```js
    import { starlightKit } from './src/starlight-kit/integration.ts';
    // …
    integrations: [
    	caracms(site),
-   	starlightKit(),
+   	starlightKit({ mcp: true }),
    	starlight({
    		title: '…',
+   		customCss: ['./src/styles/site.css'],
    		components: {
    			Search: './src/starlight-kit/Search.astro',
    			ThemeSelect: './src/starlight-kit/ThemeSelect.astro',
+   			Footer: './src/starlight-kit/Footer.astro',
+   			PageSidebar: './src/starlight-kit/PageSidebar.astro',
    		},
    	}),
    ],
    ```
 
+   `mcp: true` turns on `/mcp` (section 3), which the page actions and the Ask your AI card
+   point at. `starlightKit()` with no `mcp` leaves it off, and then those two show no
+   connect links. Pass `mcp: { product: 'The product', example: 'How do I get started?' }` to
+   name the product the docs are about and give the setup page an example question.
+   Without them the words are general.
+
    `starlightKit({ groupLabels: { 'how-tos': 'How-to guides' } })` labels a sidebar group
    that is a folder with no page of its own, keyed by the folder's path; without it the
    group is labelled the way the editor labels the folder.
+
+   **Create `src/styles/site.css`**, the one place the site's look goes: the accent's three
+   variables for dark and for light, a font variable, and the asides restyled. A starting
+   file is in create-caracms's `docs-site/site.css`, and any new docs site has one. Starlight's
+   CSS is in cascade layers, so a plain rule here wins without `!important`. Draw an aside
+   with a full thin border and a background wash, never a bar down one side.
 
    **Remove the Starlight template's own `sidebar`** from `starlight({ … })` (the kit passes
    its own to `<StarlightPage>`, and the template's points at its deleted sample pages) **and its
@@ -167,6 +228,10 @@ Commands run from the site's root (`pnpm caracms …`, or `npx caracms …`).
    The shapes are in `caracms-content` → *The file shapes*. After writing JSON by hand, run
    `pnpm caracms validate --fix`.
 
+   **Sample content is optional.** A new docs site starts with two pages about writing pages
+   (in a `guides/` folder, with their order in Site Settings' `pageOrder`), and an
+   `{ "type": "askAi" }` block on Home. An existing site doesn't need them: write its own pages.
+
 7. **Leave these alone:**
    - **No `src/pages/404.astro`.** Starlight's 404 builds as `/404.html`, and caracms sends
      visitors there for a missing or hidden page.
@@ -176,15 +241,30 @@ Commands run from the site's root (`pnpm caracms …`, or `npx caracms …`).
    - **No `.md` or llms route files in `src/pages/`**: the integration injects them (see
      the traps).
 
-8. **Check:** `pnpm caracms validate`, the kit's tests, `pnpm dev` and `/admin`, then
-   `pnpm build`. Run the tests through `tsx`: add `tsx` as a dev dependency and this script
-   to `package.json`:
-   `"test": "tsx --test 'test/**/*.test.ts'"`.
-   pnpm may report esbuild's build script as ignored (`ERR_PNPM_IGNORED_BUILDS`) when you
-   add `tsx`: tsx works without it, or run `pnpm approve-builds`.
-   Node's own `--experimental-strip-types` fails here with
-   `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`: caracms ships `.ts` source, and Node won't
-   strip types under `node_modules` (only a `link:` install escapes that).
+8. **Dependencies, scripts and launch config.**
+   - `package.json` scripts: `dev` (`astro dev`), `build` (`astro build`), `check`
+     (`astro check`), `start` (`caracms start`) and
+     `"test": "tsx --test 'test/**/*.test.ts'"`.
+   - Dev dependencies: `tsx`, `@astrojs/check`, `typescript`. Dependencies:
+     `@modelcontextprotocol/server` and `zod`, which `/mcp` and its tests use. Take their
+     versions from the installed caracms's `package.json` (`devDependencies`).
+   - **With `@astrojs/check`, pin `@emnapi/runtime` to 1.11.3.** `@astrojs/check` accepts
+     `@emnapi/runtime` 2.0.0-beta, and that beta crashes `astro check` on Node 26. On pnpm
+     it's `overrides` in `pnpm-workspace.yaml`; on npm and bun, `overrides` in `package.json`;
+     on yarn, `resolutions` in `package.json`. Drop it when `@astrojs/check` stops accepting
+     the beta.
+   - **`.claude/launch.json`** with two entries: the dev server (`pnpm dev`, port 4321), and a
+     built one, because search only works on a build: `sh -c "pnpm build && HOST=127.0.0.1
+     PORT=4322 CARACMS_CLIENT_IP_HEADER=socket pnpm start"`, port 4322. Use the site's own
+     package manager's commands.
+   - Write these into `package.json`, then install once. Adding `tsx` with `pnpm add` before
+     `init` has written `allowBuilds` fails on pnpm 12.
+
+9. **Check:** `pnpm caracms validate`, the kit's tests (`pnpm test`), `pnpm dev` and `/admin`,
+   then `pnpm build`. The tests run through `tsx` because Node's own
+   `--experimental-strip-types` fails here with `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`:
+   caracms ships `.ts` source, and Node won't strip types under `node_modules` (only a
+   `link:` install escapes that).
    On Astro 7, `pnpm dev` runs in the background: stop it with `pnpm astro dev stop`.
    The build's `Some chunks are larger than 500 kB` warning is accepted too, along with the
    step 1 ones.
@@ -231,13 +311,20 @@ const headings = await pageHeadings(site, document, { collection, read });
 |---|---|
 | `DocsPage.astro` | The page component (section 2) |
 | `sidebar.ts` | `sidebarFrom(read: DocumentReader): Promise<SidebarItem[]>`: the page tree as Starlight's user-config sidebar (`{ label, link }`, `{ label, items }`). Also `sidebarPages(read)`: the public pages in sidebar order |
-| `blocks/` | The five docs blocks: a `.ts` schema and an `.astro` component each; `index.ts` exports `docsBlocks` (section 5) |
+| `blocks/` | The six docs blocks: a `.ts` schema and an `.astro` component each; `index.ts` exports `docsBlocks` (section 5) |
 | `markdown/` | The Markdown writer and reader (`markdown/index.ts` is its seam), and `heading-id.ts`, which re-exports caracms's `headingId` |
 | `writer.ts` | Re-exports `pageToMarkdown` for the routes |
 | `llms.ts` | Which pages have a `.md` twin, and the text of `/llms.txt` and `/llms-full.txt` |
 | `routes/` | `markdown.ts` (`/<address>.md`), `llms.txt.ts`, `llms-full.txt.ts`: prerendered |
-| `integration.ts` | `starlightKit()`: injects the three routes |
+| `routes/mcp.ts`, `mcp/` | `/mcp`, the MCP server over the public pages. On demand, not prerendered; injected only with the `mcp` option |
+| `integration.ts` | `starlightKit({ groupLabels, mcp })`: injects the three routes, and `/mcp` when `mcp` is on |
 | `Search.astro`, `ThemeSelect.astro` | Starlight's own, plus the preview fixes (section 6) |
+| `Footer.astro` | Starlight's footer, plus a link to `/llms.txt` and `/llms-full.txt`. Starlight's `Footer` override |
+| `PageActions.astro` | Under a page's title: a Copy page button (the page's `.md` twin onto the clipboard) and a Use with AI menu. Drawn by `DocsPage.astro`, on the public site only, for a page that has a `.md` twin |
+| `PageSidebar.astro` | Starlight's table of contents, plus the Ask your AI card under it when `mcp` is on. Starlight's `PageSidebar` override |
+
+The kit's tests are in `test/`, beside `test/site/harness.ts`, which builds the site
+(contract below).
 
 **The contracts** (`markdown/index.ts`, `sidebar.ts`):
 
@@ -268,6 +355,31 @@ const headings = await pageHeadings(site, document, { collection, read });
   `/llms.txt`: Home's title and description, then Home and top-level pages without
   children, then one `##` per sidebar group. `/llms-full.txt`: every page's Markdown, Home
   first, then sidebar order. Hidden pages are in none of them; their `.md` answers 404.
+
+- **`mcp` option:** `starlightKit({ mcp })` is `true` or `{ product, example }`, and off by
+  default, so copying the kit never opens a public endpoint by surprise. `product` is the
+  product the docs are about (the Ask your AI card says "Ask your AI about <product>");
+  `example` is a question someone might ask (the setup page leads with it). Left out, the
+  words are general.
+- **`/mcp`:** read-only over the public pages, with two tools, `search` and `fetch`. No
+  sign-in, since the pages are public. It is rate-limited per client (300 requests a minute;
+  off under `astro dev`). A browser's GET gets a setup page, with Claude and ChatGPT steps
+  and the connector URL; any other GET, and any other method, gets 405. The server's name is
+  Home's title.
+- **Page actions:** Copy page, and a Use with AI menu with two groups. *This page*: Ask
+  Claude and Ask ChatGPT, each a new chat pointed at the page's `.md` twin. *All of the site*,
+  only with `mcp` on: Connect to Claude, Connect to ChatGPT and Copy connector URL. The links
+  use the site's public address (`SITE_URL`), so try them on a built site.
+- **The Ask your AI card** (`PageSidebar.astro`): with `mcp` on, a card under the table of
+  contents on wide screens, linking to `/mcp`. On a phone, the page actions' menu is the way in.
+- **`test/site/harness.ts`:** exports `build(fixtures?)` → `{ dir, client, read, has, serve,
+  close }`. It builds a throwaway copy of the site in `.astro/` (git-ignored) with
+  `services: 'cloud'` dropped, so the build needs no key and no network, and copies only the
+  paths the site has. `read(file)` and `has(file)` look at a built file by its path under the
+  client folder (`guides/x.md`); `serve()` starts the built server on a free port and returns
+  `{ url, stop }`; `close()` removes the copy. It names no package manager: it finds `astro`
+  and `caracms` by Node's own resolution and runs their bins through Node. It also exports
+  helpers for reading built pages (sidebar links, the table of contents, heading ids).
 
 An importer for existing Markdown writes the page JSON itself, in the editor's layout
 (`$schema` first, an empty screenshot without `image` or `caption`), not through
@@ -305,7 +417,7 @@ the rendered ids, the TOC (`pageHeadings`) and a Markdown writer's anchors all u
 
 ## 5. The docs blocks
 
-The keys are stored in content (`"type": "aside"`): never rename one.
+The keys are stored in content (`"type": "aside"`): never rename one. `docsBlocks` has six.
 
 | Block | Fields | Drawn with |
 |---|---|---|
@@ -314,6 +426,7 @@ The keys are stored in content (`"type": "aside"`): never rename one.
 | `steps` | `steps`: list of rich text, no headings; `start`: number, min 1 | Starlight's `<Steps>` around `<ol start>` |
 | `table` | `header`: list of rich text; `rows`: list of `{ cells: list of rich text }` | a table that scrolls sideways on a phone |
 | `screenshot` | `image`: `media({ only: 'image', altFrom: 'capture' })`; `capture`: text, "What to capture"; `caption`: text | `<Media>` in a `<figure>` |
+| `askAi` | `title`: text, optional; `body`: text, optional, multiline | A box saying what connecting Claude or ChatGPT gets you, with a button for each. Meant for Home. Draws nothing with `mcp` off |
 
 - **A table row is `{ cells }`** because caracms refuses a bare `list(list(…))`. The header
   is its own field so an editor can't lose it by reordering rows.
@@ -328,6 +441,8 @@ The keys are stored in content (`"type": "aside"`): never rename one.
 - **An empty screenshot draws nothing for visitors**, and in the preview a
   "Screenshot to add: …" placeholder with the capture text and the image's empty slot to
   upload into. An image value without a non-empty `key` is empty: no `<img>`, no request.
+- **`askAi` left empty uses general words**, and its Markdown form is one line pointing at
+  `/mcp`. Its stored shape: `{ "type": "askAi", "title": "…", "body": "…" }`.
 - caracms's `<Text>` renders a `<p>` by default; inside a `<p>` (the placeholder's label)
   or a caption, pass `as="span"`.
 
@@ -384,8 +499,9 @@ astro.config's), so the pointer is misleading here; it isn't a bug in the site.
   the cms workspace's astro while the site runs its own version. It works; if something
   astro-shaped breaks oddly, suspect this first. `file:` gives one astro but needs a
   reinstall per package change. A site on caracms from npm doesn't have this.
-- **`astro check` crashes on Node 26** ("this.bridge.deleteEnv is not a function") when
-  pnpm picks `@emnapi/runtime` 2.0.0-beta for `@astrojs/check`. Pin it in
+- **`astro check` crashes on Node 26** ("this.bridge.deleteEnv is not a function") when the
+  package manager picks `@emnapi/runtime` 2.0.0-beta for `@astrojs/check`. Pin it to 1.11.3
+  (step 8 has where it goes for each package manager). pnpm's form, in
   `pnpm-workspace.yaml`:
 
   ```yaml
@@ -405,7 +521,7 @@ astro.config's), so the pointer is misleading here; it isn't a bug in the site.
 ## 8. What's generic and what's the site's
 
 **Generic, in the kit:** everything in `src/starlight-kit/`. It assumes a nested `pages`
-collection with `urlBase: '/'`, a Home page at `index`, and the five blocks as they're
+collection with `urlBase: '/'`, a Home page at `index`, and the docs blocks as they're
 stored. Its site name and summary come from Home's title and description.
 
 **The site's own, outside the kit:**

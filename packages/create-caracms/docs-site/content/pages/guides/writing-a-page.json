@@ -8,41 +8,27 @@
     {
       "type": "text",
       "body": [
-        {
-          "p": "Every page on this site is a CaraCMS page: a JSON file in content/pages/, edited in the editor at **/admin**. A page's address is its path, so content/pages/guides/writing-a-page.json is this page, at /guides/writing-a-page."
-        },
-        {
-          "h2": "Adding a page"
-        }
+        { "p": "Every page on this site is a CaraCMS page: a JSON file in content/pages/, edited in the editor at **/admin**. A page's address is its path, so content/pages/guides/writing-a-page.json is this page, at /guides/writing-a-page." },
+        { "h2": "Adding a page" }
       ]
     },
     {
       "type": "steps",
       "steps": [
         [
-          {
-            "p": "Open the editor at **/admin**. With the dev server running, it opens straight away; on the live site, sign in first."
-          }
+          { "p": "Open the editor at **/admin**. With the dev server running, it opens straight away; on the live site, sign in first." }
         ],
         [
-          {
-            "p": "Add a page from the Pages tree, in the folder it belongs to. The folder is the first part of its address."
-          }
+          { "p": "Add a page from the Pages tree, in the folder it belongs to. The folder is the first part of its address." }
         ],
         [
-          {
-            "p": "Give it a title and a short description: the description is what search engines and llms.txt show."
-          }
+          { "p": "Give it a title and a short description: the description is what search engines and llms.txt show." }
         ],
         [
-          {
-            "p": "Add its blocks: text, an aside, steps, a table or a screenshot. The next page, **The docs blocks**, shows each one."
-          }
+          { "p": "Add its blocks: text, an aside, steps, a table or a screenshot. The next page, **The docs blocks**, shows each one." }
         ],
         [
-          {
-            "p": "On the live site, **Publish** puts it live. Until then it's a draft only editors see."
-          }
+          { "p": "On the live site, **Publish** puts it live. Until then it's a draft only editors see." }
         ]
       ]
     },
@@ -50,29 +36,17 @@
       "type": "aside",
       "kind": "tip",
       "body": [
-        {
-          "p": "Search only works on a built site, not in the dev server. To try it, build the site and run the built server: the README has the command."
-        }
+        { "p": "Search only works on a built site, not in the dev server. To try it, build the site and run the built server: the README has the command." }
       ]
     },
     {
       "type": "text",
       "body": [
-        {
-          "h2": "Where a page shows in the sidebar"
-        },
-        {
-          "p": "The sidebar is the Pages tree. A folder in content/pages/ with no page of its own, like guides/, is a group, and the tree's order is the sidebar's order. Home is the page at / and isn't in the sidebar."
-        },
-        {
-          "p": "Prev and next, at the bottom of each page, follow the sidebar."
-        },
-        {
-          "h2": "What AI tools get"
-        },
-        {
-          "p": "Each page also has a plain Markdown copy at its address plus .md (this one is at /guides/writing-a-page.md), and /llms.txt lists them all. The page actions at the top of each page copy it or open it in an AI tool, and /mcp lets an AI assistant search this site and read its pages."
-        }
+        { "h2": "Where a page shows in the sidebar" },
+        { "p": "The sidebar is the Pages tree. A folder in content/pages/ with no page of its own, like guides/, is a group, and the tree's order is the sidebar's order. Home is the page at / and isn't in the sidebar." },
+        { "p": "Prev and next, at the bottom of each page, follow the sidebar." },
+        { "h2": "What AI tools get" },
+        { "p": "Each page also has a plain Markdown copy at its address plus .md (this one is at /guides/writing-a-page.md), and /llms.txt lists them all. The page actions at the top of each page copy it or open it in an AI tool, and /mcp lets an AI assistant search this site and read its pages." }
       ]
     }
   ]

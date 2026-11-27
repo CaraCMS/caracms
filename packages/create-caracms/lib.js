@@ -170,7 +170,8 @@ export function steps({ dir, template = 'blank', mode, deploy, tailwind, pm, car
 		// Not a command: index.js writes Home (and, with Tailwind, wires its stylesheet in), or the docs site's files.
 		docs ? work('The docs site', 'docs') : work('A Home page', 'home'),
 		step('What init asked for', 'site', [pm, 'install']),
-		...(docs ? [step('The schemas', 'site', [...r.exec, 'caracms', 'schemas'])] : []),
+		// The schemas for the kit's blocks, then Home and Site Settings laid out the way the editor saves them.
+		...(docs ? [step('The schemas', 'site', [...r.exec, 'caracms', 'schemas']), step('', 'site', [...r.exec, 'caracms', 'validate', '--fix'])] : []),
 		git('', 'add', '--all'),
 		git('The second commit', 'commit', '--quiet', '--message', docs ? 'caracms init, and a docs site' : 'caracms init, and a Home page'),
 	];

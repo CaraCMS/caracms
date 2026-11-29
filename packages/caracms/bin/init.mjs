@@ -100,7 +100,7 @@ const SKILL_BLURBS = {
 	'caracms-content': 'changing content: the JSON files in content/, rich text, images, references, Site Settings, and working on a branch',
 	'caracms-blocks': 'building the site: blocks and their fields, collections, text styles, the page component, forms, and scripts beside the editor',
 	'caracms-adopt': 'bringing the site\'s existing pages onto caracms, one page at a time, and checking they look the same',
-	'caracms-tina': 'porting a site built on Tina (a Tina template site) onto caracms with the reference conversion script, re-runnable on newer content',
+	'caracms-tina': 'porting a site built on Tina (any Tina site on Astro, its content Markdown, MDX or JSON; a self-hosted Tina template site included) onto caracms with the reference conversion script, re-runnable on newer content',
 	'caracms-hosting': "where the site runs, CaraCMS Cloud or self-hosted: choosing the mode with `caracms init`, the server's host, moving a self-hosted site onto the cloud, and what to do about each of the cloud's refusals",
 	'caracms-upgrade': 'moving the site onto a newer caracms release: the steps in order, and what each release breaks, needs run, shows and offers to adopt',
 	'caracms-starlight': 'only for an Astro Starlight docs site: each page drawn in <StarlightPage>, the docs kit (sidebar, docs blocks, .md pages, llms.txt), heading ids, and the editor-preview traps',

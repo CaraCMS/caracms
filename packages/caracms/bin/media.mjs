@@ -804,25 +804,9 @@ export async function run(argv, io = {}) {
 			bad++;
 			continue;
 		}
-		if (bytes.byteLength === 0) {
-			say(`${file}: it's empty.`);
-			bad++;
-			continue;
-		}
-		if (bytes.byteLength > MAX_BYTES) {
-			say(`${file}: it's ${(bytes.byteLength / 1e6).toFixed(1)} MB. The library takes up to ${MAX_BYTES / 1e6} MB.`);
-			bad++;
-			continue;
-		}
-		const keyed = keyFor(bytes, basename(file));
+		const keyed = checkImage(bytes, basename(file));
 		if (!keyed.ok) {
 			say(`${file}: ${keyed.message}`);
-			bad++;
-			continue;
-		}
-		const { sniffed } = keyed;
-		if (sniffed.format !== 'svg' && sniffed.w * sniffed.h > MAX_PIXELS) {
-			say(`${file}: it's ${(sniffed.w * sniffed.h / 1e6).toFixed(1)} megapixels. The library takes up to ${MAX_PIXELS / 1e6}.`);
 			bad++;
 			continue;
 		}
@@ -836,39 +820,10 @@ export async function run(argv, io = {}) {
 	const results = [];
 	try {
 		for (const item of items) {
-			const { file, bytes, key, hash, sniffed } = item;
-			const existing = cloud ? await cloudFirst(cloud, `uploads/${hash}/`) : await first(creds, `uploads/${hash}/`);
-			if (existing) {
-				const size = (cloud ? sizeOf(await cloudObject(cloud, existing)) : await storedSize(creds, existing)) ?? { w: sniffed.w, h: sniffed.h };
-				results.push({ file, key: existing, w: size.w, h: size.h, existed: true });
-				say(`${file}: already there, ${existing}`);
-				continue;
-			}
-			const name = cleanName(basename(file)) || key.slice(key.lastIndexOf('/') + 1);
-			if (cloud) {
-				const status = await cloudPut(cloud, { key, body: bytes, contentType: sniffed.mime, meta: { w: sniffed.w, h: sniffed.h, name, by: 'import' } });
-				// 412: the key (and so these bytes) is already there; it went in between the check and the write.
-				if (status === 412) {
-					results.push({ file, key, w: sniffed.w, h: sniffed.h, existed: true });
-					say(`${file}: already there, ${key}`);
-					continue;
-				}
-				if (status < 200 || status >= 300) throw new Error(`writing ${key} failed: the storage answered ${status}`);
-			} else {
-				const { res, text } = await s3(creds, 'PUT', key, {
-					body: bytes,
-					headers: {
-						'content-type': sniffed.mime,
-						'x-amz-meta-w': String(sniffed.w),
-						'x-amz-meta-h': String(sniffed.h),
-						'x-amz-meta-name': encodeURIComponent(name),
-						'x-amz-meta-by': 'import',
-					},
-				});
-				if (!res.ok) throw new Error(`writing ${key} failed: ${res.status} ${text.slice(0, 300)}`);
-			}
-			results.push({ file, key, w: sniffed.w, h: sniffed.h, existed: false });
-			say(`${file}: ${key} (${sniffed.w}×${sniffed.h})`);
+			const { file } = item;
+			const put = await importImage(cloud ? { cloud } : { creds }, { ...item, name: basename(file) });
+			results.push({ file, ...put });
+			say(put.existed ? `${file}: already there, ${put.key}` : `${file}: ${put.key} (${put.w}×${put.h})`);
 		}
 	} catch (error) {
 		// The cloud's own sentence as sent (a full site, a revoked key); anything else as before.
@@ -878,6 +833,59 @@ export async function run(argv, io = {}) {
 	}
 	out.write(`${JSON.stringify(results, null, 2)}\n`);
 	return 0;
+}
+
+/**
+ * An image's bytes checked as the upload route checks them: not empty, at most MAX_BYTES, an
+ * image the library takes, at most MAX_PIXELS (an SVG has no pixels). The key `keyFor` gives
+ * (`{ ok: true, key, hash, sniffed }`), or `{ ok: false, message }` with the refusal's sentence.
+ * `caracms media import` and the caracms-tina conversion script both use it.
+ */
+export function checkImage(bytes, name) {
+	if (bytes.byteLength === 0) return { ok: false, code: 'empty', message: "it's empty." };
+	if (bytes.byteLength > MAX_BYTES) return { ok: false, code: 'too-large', message: `it's ${(bytes.byteLength / 1e6).toFixed(1)} MB. The library takes up to ${MAX_BYTES / 1e6} MB.` };
+	const keyed = keyFor(bytes, name);
+	if (!keyed.ok) return keyed;
+	const { sniffed } = keyed;
+	if (sniffed.format !== 'svg' && sniffed.w * sniffed.h > MAX_PIXELS) return { ok: false, code: 'too-many-pixels', message: `it's ${((sniffed.w * sniffed.h) / 1e6).toFixed(1)} megapixels. The library takes up to ${MAX_PIXELS / 1e6}.` };
+	return keyed;
+}
+
+/**
+ * One checked image (`checkImage`'s answer, with its bytes and its file name) into the site's
+ * media: `{ cloud }` (CaraCMS Cloud's media API, `readCloudEnv`) or `{ creds }` (the site's own
+ * bucket, the five `S3_*`). If anything is already under `uploads/<hash>/`, nothing is written
+ * and that key is the answer, whatever it was called. Returns `{ key, w, h, existed }`; throws
+ * a CloudRefused (the cloud's sentence) or an Error on a refused write. Nothing here deletes.
+ * `caracms media import` and the caracms-tina conversion script both use it.
+ */
+export async function importImage(target, { bytes, key, hash, sniffed, name: fileName }) {
+	const { cloud, creds } = target;
+	const existing = cloud ? await cloudFirst(cloud, `uploads/${hash}/`) : await first(creds, `uploads/${hash}/`);
+	if (existing) {
+		const size = (cloud ? sizeOf(await cloudObject(cloud, existing)) : await storedSize(creds, existing)) ?? { w: sniffed.w, h: sniffed.h };
+		return { key: existing, w: size.w, h: size.h, existed: true };
+	}
+	const name = cleanName(fileName ?? '') || key.slice(key.lastIndexOf('/') + 1);
+	if (cloud) {
+		const status = await cloudPut(cloud, { key, body: bytes, contentType: sniffed.mime, meta: { w: sniffed.w, h: sniffed.h, name, by: 'import' } });
+		// 412: the key (and so these bytes) is already there; it went in between the check and the write.
+		if (status === 412) return { key, w: sniffed.w, h: sniffed.h, existed: true };
+		if (status < 200 || status >= 300) throw new Error(`writing ${key} failed: the storage answered ${status}`);
+	} else {
+		const { res, text } = await s3(creds, 'PUT', key, {
+			body: bytes,
+			headers: {
+				'content-type': sniffed.mime,
+				'x-amz-meta-w': String(sniffed.w),
+				'x-amz-meta-h': String(sniffed.h),
+				'x-amz-meta-name': encodeURIComponent(name),
+				'x-amz-meta-by': 'import',
+			},
+		});
+		if (!res.ok) throw new Error(`writing ${key} failed: ${res.status} ${text.slice(0, 300)}`);
+	}
+	return { key, w: sniffed.w, h: sniffed.h, existed: false };
 }
 
 /** A cloud object's `w` and `h`, when it has them. */

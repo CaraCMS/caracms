@@ -6,13 +6,21 @@
  * run it from the site's root against a **built** checkout of the Tina site's `main`:
  *
  *   node scripts/tina-to-caracms.mjs --from <a built Tina checkout> [--to .]
- *        [--recipients <address>] [--scaffold-config [--force]]
+ *        [--recipients <address>] [--fetch-images] [--scaffold-config [--force]]
  *
- * - `--from` must hold `content/` and `tina/__generated__/_schema.json` (Tina generates the
- *   schema when the site builds: `pnpm build:local` there, or the site's own build).
+ * It works on any Tina site whose generated schema it can read: content kept as JSON (a Tina
+ * template site), as Markdown or MDX with YAML frontmatter (Tina's starters), or as YAML.
+ *
+ * - `--from` must hold the content folders the schema names and
+ *   `tina/__generated__/_schema.json` (Tina generates the schema when the site builds:
+ *   `tinacms build`, `pnpm build:local` on a template site, or the site's own build).
  * - `--to` is the caracms site's root (default: the current directory). It needs caracms
- *   installed: the script borrows the package's upload key rule, image sniffer and S3 signer
- *   (bin/media.mjs).
+ *   installed: the script borrows the package's upload key rule, image sniffer, S3 signer and
+ *   media upload (bin/media.mjs), and its YAML parser (`yaml`, a dependency of the package).
+ * - `--fetch-images`: an image on another site (an `http(s)` URL that isn't the media bucket,
+ *   such as Tina Cloud's or Cloudinary's) is fetched, keyed by its bytes and uploaded with the
+ *   site's own images. Off by default: without it such an image is left out, with a warning
+ *   naming it (an image the key map already has is used from the map).
  * - `--recipients <address>`: every form's recipients in Site Settings become this one
  *   address. For a branch environment whose test submissions mustn't reach the client.
  *   The run at the switch leaves it out.
@@ -27,12 +35,32 @@
  *   keeps `urlBase: '/products/'` (a prefix in code), and the script only prints a hint line
  *   for each sections collection that has a same-named page, saying what to add.
  *
+ * Markdown and MDX documents: the YAML frontmatter is the document's fields, the body is the
+ * collection's `isBody` rich-text field. A file with TOML or JSON frontmatter is named in a
+ * warning and skipped. A body holding only what caracms's rich text holds (paragraphs, h2/h3,
+ * lists, bold, italic, links, line breaks) stays one `richText()` field. When any document of
+ * the collection holds more (an image, a code block, a block quote, a table, or an MDX
+ * component Tina's schema declares for the body), the whole collection's body becomes a list
+ * of blocks instead: the collection is a section builder whose blocks are the body's `text`,
+ * `image`, `code`, `quote` and `table` (the adapt table's `bodyBlocks`) and a block per MDX
+ * component in Tina's schema. One rule per collection, so every document has one shape. What
+ * neither can hold (an h4, a nested list, an MDX component the schema doesn't declare, raw
+ * HTML, an import line) is a warning naming the file and the line; nothing goes silently.
+ *
+ * Images, wherever they are: the media bucket (an imgproxy or `s3://` URL: copied within the
+ * bucket, below), a file in the Tina checkout (a site path such as `/uploads/a.jpg` under its
+ * public folder, `media.tina.publicFolder` in Tina's config, or a path relative to the
+ * document), or another site (`--fetch-images`). A file or fetched image is keyed by its
+ * bytes (the upload route's rule) and uploaded into the site's media: its CaraCMS Cloud folder
+ * with `CARACMS_CLOUD_KEY`, else its own bucket with `S3_*`. Without either, the content is
+ * still written with the keys and the run says the images aren't uploaded yet.
+ *
  * WHAT IT OWNS: `content/`, nothing else. Each run deletes `content/` and writes it again
  * from Tina's files, so the same input gives byte-identical output, and a run on newer
  * Tina content leaves nothing of an older run behind. Files are laid out the way the
  * editor saves them (two-space JSON, a media value on one line, rich text one block per
  * line, a list of strings on one line), so `caracms validate` finds nothing to reformat.
- * Beside `content/` it only ever adds to two things:
+ * Beside `content/` it only ever adds to three things:
  *   - `scripts/tina-media-keys.json`, the key map (commit it): each Tina bucket key the
  *     content uses (an image, or a file link's object) → its caracms key, with an image's
  *     `w`/`h`, and the ETag and size its bytes were read at. It's read first; a key missing
@@ -47,7 +75,11 @@
  *     skipped when its key exists; nothing is ever deleted or overwritten. A run with S3_*
  *     settings checks every copy is there. A key the content uses whose bytes can't be read
  *     (missing from the bucket, or no S3_* settings and not in the map) fails the run, named,
- *     and nothing is written.
+ *     and nothing is written;
+ *   - the site's media (CaraCMS Cloud or its own bucket): each image from the Tina checkout's
+ *     files, or fetched, uploaded as `caracms media import` would (nothing is written when
+ *     something is already under its `uploads/<hash>/`). Their key map entries are named by
+ *     where they came from: `./<path in the checkout>` for a file, the URL for a fetched one.
  *
  * What the adapt table adds on every run, so a re-run at the switch keeps it: shared blocks
  * (`content/shared/`, moved out of Site Settings or holding words the Tina site's code drew),
@@ -93,6 +125,10 @@ import { pathToFileURL } from 'node:url';
  * @property {Record<string, unknown>} formWords
  * @property {{ from: string, to: string }[]} redirects
  * @property {{ file: string, export: string } | null} formsConfig
+ * @property {string} [settings]
+ * @property {string | null} [publicFolder]
+ * @property {string} [timeZone]
+ * @property {{ text?: string, image?: string, code?: string, quote?: string, table?: string }} [bodyBlocks]
  */
 
 /** @type {SiteTable} */
@@ -171,11 +207,46 @@ export const SITE = {
 	redirects: [{ from: '/sitemap-index.xml', to: '/sitemap.xml' }],
 	/** The Tina site's forms config (the template's `forms.config.mjs`, its `FORMS`), read by `--scaffold-config` for the config's `forms` (null: none). */
 	formsConfig: { file: 'forms.config.mjs', export: 'FORMS' },
+	/**
+	 * The Tina collection (its `name`) that becomes Site Settings. A template site's is
+	 * `siteSettings`; a starter's site-wide collection is often `global` (its one file's fields
+	 * become Site Settings' fields). A schema with no collection of this name has no Site Settings
+	 * file, and caracms starts it empty.
+	 */
+	settings: 'siteSettings',
+	/**
+	 * The folder in the Tina checkout that the site serves at `/` (Tina's
+	 * `media.tina.publicFolder`), where an image such as `/uploads/a.jpg` is read from. Null: from
+	 * Tina's generated schema when it carries the media config, else `public`.
+	 */
+	publicFolder: null,
+	/**
+	 * The time zone Tina's editors picked dates in. A Tina `datetime` is stored as an instant
+	 * (`2026-01-01T23:00:00.000Z`); caracms's `date()` holds a day, so it becomes the day it was in
+	 * this zone. Use the site's own zone (a template site's `SITE_TIMEZONE`).
+	 */
+	timeZone: 'UTC',
+	/**
+	 * A rich body's blocks (a collection whose Markdown bodies hold more than rich text), by
+	 * role → caracms block key. Rename one only when the key is already one of Tina's templates.
+	 */
+	bodyBlocks: { text: 'text', image: 'image', code: 'code', quote: 'quote', table: 'table' },
 };
 
 // ── The template's conventions (the same in every site made from it) ────────────────────
 
-const SETTINGS = 'siteSettings';
+/** The Site Settings collection: the adapt table's, else the template's. */
+const settingsName = (site) => site.settings ?? 'siteSettings';
+/** A rich body's block keys when the adapt table has none. */
+const DEFAULT_BODY_BLOCKS = { text: 'text', image: 'image', code: 'code', quote: 'quote', table: 'table' };
+
+/** A Markdown document's body, read into nodes (bodyNodes): the value of the collection's `isBody` field until it's converted. */
+export class Body {
+	constructor(md, { first = 1, mdx = false } = {}) {
+		this.md = md;
+		this.nodes = bodyNodes(md, { first, mdx });
+	}
+}
 /** Site Settings' fields that are caracms's own keys, not site fields. */
 const OWN_SETTINGS = new Set(['formNotifications', 'adminAccess', 'adminBranding', 'defaultSeo', 'googleTag', 'submissionsLink']);
 const KEYS_FILE = 'scripts/tina-media-keys.json';
@@ -252,6 +323,8 @@ export function compileFields(fields, at, site = SITE) {
 export function compileField(f, siblings, at, site = SITE) {
 	const base = { name: f.name, tina: f, at, label: f.label ?? f.name, help: f.description };
 	if (f.type === 'image') {
+		// A list of images (a gallery): a list of decorative images, as Tina keeps no alt for them.
+		if (f.list) return { ...base, kind: 'list', item: { name: f.name, at, label: base.label, kind: 'media', only: 'image', alt: null, titleAlt: false } };
 		const alt = isImagePair(f, siblings) ? `${f.name}Alt` : null;
 		return { ...base, kind: 'media', only: 'image', alt, titleAlt: site.docTitleAlt.includes(at) };
 	}
@@ -263,7 +336,8 @@ export function compileField(f, siblings, at, site = SITE) {
 		const o = f.overrides;
 		const headings = o?.headingLevels ? o.headingLevels.map((h) => (typeof h === 'number' ? `h${h}` : String(h))).filter((h) => h === 'h2' || h === 'h3') : ['h2', 'h3'];
 		const links = o?.toolbar ? o.toolbar.includes('link') : true;
-		return { ...base, kind: 'richText', headings, links };
+		// Tina's MDX components for this field (`templates`): a body's become blocks of their own.
+		return { ...base, kind: 'richText', headings, links, ...(f.templates?.length ? { templates: f.templates } : {}) };
 	}
 	if (f.type === 'reference') return { ...base, kind: 'reference', to: f.collections?.[0] };
 	if (f.type === 'boolean') return { ...base, kind: 'toggle', default: site.fieldDefaults[at] };
@@ -328,6 +402,16 @@ export function richText(md, { rewriteHref = (h) => h, warn = () => {} } = {}) {
 	const out = [];
 	const links = (s) => s.replace(/\]\(([^)\s]+)\)/g, (_, href) => `](${rewriteHref(href)})`);
 	const unit = (s) => links(inlineMarkdown(s));
+	// What rich text can't hold is kept as its text, and named once each (a Markdown body that
+	// holds these becomes blocks instead: bodyNodes).
+	const beyond = new Set();
+	for (const line of md.replace(/\r\n?/g, '\n').split('\n')) {
+		if (FENCE_OPEN.test(line)) beyond.add('a code block');
+		else if (/^\s{0,3}>/.test(line)) beyond.add('a block quote');
+		else if (TABLE_SEPARATOR.test(line) && line.includes('|')) beyond.add('a table');
+		if (INLINE_IMAGE().test(line)) beyond.add('an image');
+	}
+	for (const what of beyond) warn(`${what} in rich text, which can't hold one, so it's kept as plain text`);
 	for (const chunk of md.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/)) {
 		const lines = chunk.split('\n');
 		let para = [];
@@ -380,6 +464,341 @@ export function richText(md, { rewriteHref = (h) => h, warn = () => {} } = {}) {
 	});
 }
 
+// ── Markdown bodies: what rich text holds, and what becomes a block ─────────────────────
+
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/;
+const TABLE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+/** An image in Markdown: `![alt](src "title")`. A function, since a global regex keeps its place. */
+const INLINE_IMAGE = () => /!\[((?:\\.|[^\]\\])*)\]\(\s*<?([^)\s>]+)>?(?:\s+"((?:\\.|[^"\\])*)")?\s*\)/g;
+/** A line that is only an image, perhaps linked: `![alt](src)` or `[![alt](src)](href)`. */
+const IMAGE_LINE = /^\s*(\[)?!\[((?:\\.|[^\]\\])*)\]\(\s*<?([^)\s>]+)>?(?:\s+"((?:\\.|[^"\\])*)")?\s*\)(?:\]\(([^)\s]+)\))?\s*$/;
+const DIVIDER = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const COMPONENT_OPEN = /^\s*<([A-Z][A-Za-z0-9_.]*)(?=[\s/>]|$)/;
+const HTML_OPEN = /^\s*<(?:[a-z][a-z0-9-]*(?=[\s/>]|$)|!--)/;
+const unescapeMd = (s) => s.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+const short = (s) => {
+	const t = String(s).replace(/\s+/g, ' ').trim();
+	return t.length > 60 ? `${t.slice(0, 57)}…` : t;
+};
+
+/** The index just after a balanced `{…}` (or `[…]`) starting at `i`, skipping strings. */
+function balancedEnd(s, i) {
+	const open = s[i];
+	const close = open === '[' ? ']' : '}';
+	let depth = 0;
+	for (let k = i; k < s.length; k++) {
+		const c = s[k];
+		if (c === '"' || c === "'" || c === '`') {
+			const end = s.indexOf(c, k + 1);
+			k = end < 0 ? s.length : end;
+			continue;
+		}
+		if (c === open || (open === '{' && c === '[') || (open === '[' && c === '{')) depth++;
+		else if (c === close || (open === '{' && c === ']') || (open === '[' && c === '}')) depth--;
+		if (depth === 0) return k + 1;
+	}
+	return s.length;
+}
+
+/** A JSX attribute's `{…}` expression as a value: a literal, or JSON (keys may be bare); undefined when it's code. */
+export function jsxValue(expr) {
+	const e = expr.trim();
+	if (e === 'true' || e === 'false') return e === 'true';
+	if (e === 'null') return null;
+	if (/^-?\d+(\.\d+)?$/.test(e)) return Number(e);
+	if (/^`[^`$]*`$/.test(e)) return e.slice(1, -1);
+	if (/^'[^'\\]*'$/.test(e)) return e.slice(1, -1);
+	for (const text of [e, e.replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":').replace(/'([^'\\]*)'/g, (_, s) => JSON.stringify(s)).replace(/,(\s*[}\]])/g, '$1')]) {
+		try {
+			return JSON.parse(text);
+		} catch {
+			// not JSON
+		}
+	}
+	return undefined;
+}
+
+/** A JSX opening tag's attributes (the text between its name and its `>`): the values, and what couldn't be read. */
+export function jsxAttributes(src) {
+	const attrs = {};
+	const unread = [];
+	let i = 0;
+	while (i < src.length) {
+		while (i < src.length && /\s/.test(src[i])) i++;
+		if (i >= src.length) break;
+		if (src[i] === '{') {
+			const end = balancedEnd(src, i);
+			unread.push(src.slice(i, end));
+			i = end;
+			continue;
+		}
+		const m = /^[A-Za-z_$][\w:.$-]*/.exec(src.slice(i));
+		if (!m) {
+			unread.push(src.slice(i).trim());
+			break;
+		}
+		const name = m[0];
+		i += name.length;
+		while (i < src.length && /\s/.test(src[i])) i++;
+		if (src[i] !== '=') {
+			attrs[name] = true;
+			continue;
+		}
+		i++;
+		while (i < src.length && /\s/.test(src[i])) i++;
+		if (src[i] === '"' || src[i] === "'") {
+			const end = src.indexOf(src[i], i + 1);
+			attrs[name] = src.slice(i + 1, end < 0 ? src.length : end);
+			i = end < 0 ? src.length : end + 1;
+		} else if (src[i] === '{') {
+			const end = balancedEnd(src, i);
+			const value = jsxValue(src.slice(i + 1, end - 1));
+			if (value === undefined) unread.push(`${name}=${src.slice(i, end)}`);
+			else attrs[name] = value;
+			i = end;
+		} else {
+			unread.push(src.slice(i - name.length - 1).trim());
+			break;
+		}
+	}
+	return { attrs, unread };
+}
+
+/** The end of a JSX opening tag starting at `i` (at its `<`): `{ end, selfClosing }`, end just past its `>`, or null. */
+function tagEnd(s, i) {
+	for (let k = i + 1; k < s.length; k++) {
+		const c = s[k];
+		if (c === '"' || c === "'") {
+			const end = s.indexOf(c, k + 1);
+			if (end < 0) return null;
+			k = end;
+		} else if (c === '{') k = balancedEnd(s, k) - 1;
+		else if (c === '>') return { end: k + 1, selfClosing: s[k - 1] === '/' };
+	}
+	return null;
+}
+
+/** Split a GFM table row on unescaped pipes, without the outer ones (as the docs kit's Markdown import). */
+function cellsOf(row) {
+	const cells = [];
+	let cur = '';
+	const s = row.trim().replace(/^\|/, '');
+	for (let i = 0; i < s.length; i++) {
+		const c = s[i];
+		if (c === '\\' && s[i + 1] === '|') {
+			cur += '|';
+			i++;
+		} else if (c === '\\') {
+			cur += c + (s[i + 1] ?? '');
+			i++;
+		} else if (c === '|') {
+			cells.push(cur);
+			cur = '';
+		} else cur += c;
+	}
+	if (cur.trim() !== '') cells.push(cur);
+	return cells.map((c) => c.trim());
+}
+
+const dedent = (lines) => {
+	const cut = Math.min(...lines.filter((l) => l.trim() !== '').map((l) => /^ */.exec(l)[0].length), Infinity);
+	return lines.map((l) => (cut === Infinity ? l : l.slice(cut)));
+};
+
+/**
+ * A Markdown (or MDX) body → its nodes, in order, each with the line it starts on (`first`
+ * is the body's first line in its file, for the warnings):
+ * - `{ kind: 'rich', md }`: what rich text holds (paragraphs, headings, lists), for richText();
+ * - `{ kind: 'image', src, alt, title }`, `{ kind: 'code', code, lang }`, `{ kind: 'quote', md }`,
+ *   `{ kind: 'table', header, rows }`, `{ kind: 'component', name, attrs, unread, children }`:
+ *   what only a block holds;
+ * - `{ kind: 'drop', what, text }`: what neither holds (a divider, an HTML comment, an MDX
+ *   import or expression), named in a warning by the caller;
+ * - `{ kind: 'html', text }`: raw HTML, kept as plain text and named.
+ * Pure: nothing is converted or warned here.
+ */
+export function bodyNodes(md, { first = 1, mdx = false } = {}) {
+	const lines = typeof md === 'string' ? md.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n') : [];
+	const nodes = [];
+	let rich = null;
+	const flush = () => {
+		if (rich && rich.lines.some((l) => l.trim() !== '')) nodes.push({ kind: 'rich', md: rich.lines.join('\n'), line: rich.line });
+		rich = null;
+	};
+	const addRich = (text, n) => {
+		rich ??= { lines: [], line: n };
+		rich.lines.push(text);
+	};
+	let i = 0;
+	while (i < lines.length) {
+		const text = lines[i];
+		const n = first + i;
+		if (text.trim() === '') {
+			if (rich) rich.lines.push('');
+			i++;
+			continue;
+		}
+		const fence = FENCE_OPEN.exec(text);
+		if (fence) {
+			flush();
+			const marker = fence[1];
+			const closing = new RegExp(`^ {0,3}${marker[0] === '`' ? '`' : '~'}{${marker.length},}\\s*$`);
+			const code = [];
+			i++;
+			while (i < lines.length && !closing.test(lines[i])) code.push(lines[i++]);
+			i++;
+			nodes.push({ kind: 'code', code: code.join('\n'), lang: fence[2] || '', line: n });
+			continue;
+		}
+		if (mdx && /^(import|export)\s/.test(text)) {
+			flush();
+			const kept = [];
+			while (i < lines.length && lines[i].trim() !== '') kept.push(lines[i++]);
+			nodes.push({ kind: 'drop', what: `an MDX ${text.startsWith('import') ? 'import' : 'export'} line`, text: kept.join(' '), line: n });
+			continue;
+		}
+		if (mdx && /^\s*\{/.test(text)) {
+			flush();
+			const rest = lines.slice(i).join('\n');
+			const start = rest.indexOf('{');
+			const end = balancedEnd(rest, start);
+			const used = rest.slice(0, end).split('\n').length;
+			nodes.push({ kind: 'drop', what: 'an MDX expression', text: rest.slice(start, end), line: n });
+			i += used;
+			continue;
+		}
+		const component = COMPONENT_OPEN.exec(text);
+		if (component) {
+			flush();
+			const name = component[1];
+			const rest = lines.slice(i).join('\n');
+			const open = rest.indexOf('<');
+			const tag = tagEnd(rest, open);
+			if (!tag) {
+				nodes.push({ kind: 'drop', what: `an MDX component <${name}> whose tag doesn't close`, text, line: n });
+				i++;
+				continue;
+			}
+			const { attrs, unread } = jsxAttributes(rest.slice(open + 1 + name.length, tag.selfClosing ? tag.end - 2 : tag.end - 1));
+			let end = tag.end;
+			let children = '';
+			if (!tag.selfClosing) {
+				// The matching close, counting the same component opened inside it.
+				const re = new RegExp(`<(/?)${name.replace(/\./g, '\\.')}(?=[\\s/>])`, 'g');
+				re.lastIndex = tag.end;
+				let depth = 1;
+				let m;
+				let close = -1;
+				while ((m = re.exec(rest))) {
+					if (m[1]) {
+						depth--;
+						if (depth === 0) {
+							close = m.index;
+							break;
+						}
+					} else if (!tagEnd(rest, m.index)?.selfClosing) depth++;
+				}
+				if (close < 0) {
+					children = rest.slice(tag.end);
+					end = rest.length;
+				} else {
+					children = rest.slice(tag.end, close);
+					end = rest.indexOf('>', close) + 1;
+				}
+			}
+			const used = rest.slice(0, end).split('\n').length;
+			nodes.push({ kind: 'component', name, attrs, unread, children: dedent(children.replace(/^\n/, '').replace(/\n\s*$/, '').split('\n')).join('\n'), line: n });
+			i += used;
+			continue;
+		}
+		if (HTML_OPEN.test(text)) {
+			flush();
+			if (/^\s*<!--/.test(text)) {
+				const kept = [];
+				while (i < lines.length) {
+					kept.push(lines[i]);
+					if (lines[i++].includes('-->')) break;
+				}
+				nodes.push({ kind: 'drop', what: 'an HTML comment', text: kept.join(' '), line: n });
+				continue;
+			}
+			const kept = [];
+			while (i < lines.length && lines[i].trim() !== '') kept.push(lines[i++]);
+			const html = kept.join('\n');
+			const img = /^\s*<img\b([^>]*)\/?>\s*$/i.exec(html);
+			const attr = (name) => img && new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(img[1]);
+			if (img && attr('src')) {
+				const src = attr('src');
+				const alt = attr('alt');
+				nodes.push({ kind: 'image', src: src[1] ?? src[2], alt: alt ? (alt[1] ?? alt[2]) : '', title: '', fromHtml: true, line: n });
+			} else nodes.push({ kind: 'html', text: html, line: n });
+			continue;
+		}
+		if (/^\s{0,3}>/.test(text)) {
+			flush();
+			const inner = [];
+			while (i < lines.length && /^\s{0,3}>/.test(lines[i])) inner.push(lines[i++].replace(/^\s{0,3}>\s?/, ''));
+			nodes.push({ kind: 'quote', md: inner.join('\n'), line: n });
+			continue;
+		}
+		if (text.includes('|') && i + 1 < lines.length && TABLE_SEPARATOR.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+			flush();
+			const header = cellsOf(text);
+			i += 2;
+			const rows = [];
+			while (i < lines.length && lines[i].trim() !== '' && lines[i].includes('|')) rows.push(cellsOf(lines[i++]));
+			nodes.push({ kind: 'table', header, rows, line: n });
+			continue;
+		}
+		if (DIVIDER.test(text) && !(rich && rich.lines.at(-1)?.trim())) {
+			flush();
+			nodes.push({ kind: 'drop', what: 'a divider', text, line: n });
+			i++;
+			continue;
+		}
+		const whole = IMAGE_LINE.exec(text);
+		if (whole) {
+			flush();
+			nodes.push({ kind: 'image', alt: unescapeMd(whole[2]), src: whole[3], title: whole[4] ? unescapeMd(whole[4]) : '', href: whole[5], line: n });
+			i++;
+			continue;
+		}
+		// An image inside a paragraph: the text before it ends the paragraph, the image is its own, the rest goes on.
+		const re = INLINE_IMAGE();
+		let pos = 0;
+		let m;
+		let split = false;
+		while ((m = re.exec(text))) {
+			split = true;
+			const before = text.slice(pos, m.index);
+			if (before.trim()) addRich(before.trimEnd(), n);
+			flush();
+			nodes.push({ kind: 'image', alt: unescapeMd(m[1]), src: m[2], title: m[3] ? unescapeMd(m[3]) : '', inline: true, line: n });
+			pos = m.index + m[0].length;
+		}
+		if (split) {
+			const after = text.slice(pos);
+			if (after.trim()) addRich(after.trimStart(), n);
+			i++;
+			continue;
+		}
+		addRich(text, n);
+		i++;
+	}
+	flush();
+	return nodes;
+}
+
+/** What a body's nodes hold that rich text can't, and only a block can (`templates`: the MDX components Tina's schema declares). */
+export function bodyNeeds(nodes, templates = []) {
+	const needs = new Set();
+	for (const node of nodes) {
+		if (node.kind === 'image' || node.kind === 'code' || node.kind === 'quote' || node.kind === 'table') needs.add(node.kind);
+		if (node.kind === 'component' && templates.some((t) => t.name === node.name)) needs.add(`<${node.name}>`);
+	}
+	return needs;
+}
+
 /** A media value in caracms's key order (media-value.ts → mediaToJson). */
 function imageValue(key, alt, { decorative = false, focal } = {}) {
 	const out = { key, alt: decorative ? '' : (alt ?? '') };
@@ -398,15 +817,70 @@ function imageValue(key, alt, { decorative = false, focal } = {}) {
  */
 export const at = (where, key) => (where.includes(' › ') ? `${where}.${key}` : `${where} › ${key}`);
 
-export function converter({ collections, keys = {}, site = SITE }) {
+/**
+ * Where an image value's bytes are: `{ source: 'bucket', key }` (the media bucket, imageKey),
+ * `{ source: 'local', key: './<path in the checkout>', file }` (a file in the Tina checkout: a
+ * site path under its public folder, or a path relative to the document; `file` is null when
+ * it isn't on disk), `{ source: 'remote', key: <the URL> }` (another site), or `{ problem }`.
+ * `doc.file` is the document's own file, for a relative path.
+ */
+export function imageSource(src, { from = '.', publicFolder = 'public', doc } = {}) {
+	if (typeof src !== 'string' || src.trim() === '') return null;
+	const s = src.trim();
+	const bucket = imageKey(s);
+	if (bucket) return { source: 'bucket', key: bucket, name: path.posix.basename(bucket) };
+	if (/^data:/i.test(s)) return { problem: "is a data: URL, which caracms's media can't hold" };
+	if (/^(https?:)?\/\//i.test(s)) {
+		const url = s.startsWith('//') ? `https:${s}` : s;
+		let name = 'image';
+		try {
+			name = decodeURIComponent(path.posix.basename(new URL(url).pathname)) || 'image';
+		} catch {
+			return { problem: "isn't an address the script can read" };
+		}
+		return { source: 'remote', key: url, name };
+	}
+	if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return { problem: "isn't an image in the media bucket, in the site's files or on another site" };
+	let rel = s.replace(/[?#].*$/, '');
+	try {
+		rel = decodeURI(rel);
+	} catch {
+		// kept as written
+	}
+	const root = path.resolve(from);
+	const candidates = rel.startsWith('/') ? [path.join(root, publicFolder, rel)] : [doc?.file ? path.resolve(path.dirname(doc.file), rel) : null, path.join(root, publicFolder, rel)].filter(Boolean);
+	const inside = candidates.filter((c) => c === root || c.startsWith(`${root}${path.sep}`));
+	if (!inside.length) return { problem: 'is outside the Tina checkout' };
+	const found = inside.find((c) => existsSync(c) && statSync(c).isFile());
+	const file = found ?? inside[0];
+	return { source: 'local', key: `./${path.relative(root, file).split(path.sep).join('/')}`, file: found ?? null, name: path.basename(file) };
+}
+
+/** A Tina datetime (an instant, or a day) → caracms's day (`2026-10-15`) in `timeZone`, or null when it isn't one. */
+export function dayOf(raw, timeZone = 'UTC') {
+	if (typeof raw !== 'string') return null;
+	const s = raw.trim();
+	if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+	if (!/^\d{4}-\d{2}-\d{2}[T ]/.test(s)) return null;
+	const when = new Date(s);
+	if (Number.isNaN(when.getTime())) return null;
+	// en-CA writes a day as 2026-10-15.
+	return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(when);
+}
+
+export function converter({ collections, keys = {}, site = SITE, from = '.', publicFolder = 'public', fetchImages = false, blocks = new Map() }) {
 	const warnings = [];
-	/** Every bucket key the content uses → `{ kind: 'image' | 'file', name, where }`, for the key map. */
+	/**
+	 * Every media key the content uses → `{ kind: 'image' | 'file', name, where, source, file }`,
+	 * for the key map: a bucket key (`source` 'bucket' or absent), a file in the checkout
+	 * (`'local'`), or another site's URL (`'remote'`).
+	 */
 	const media = new Map();
 	/** Each file link's old address → its Tina key, for the redirects. */
 	const fileHrefs = new Map();
 	const warn = (where, message) => warnings.push(`${where}: ${message}`);
-	const use = (key, kind, name, where) => {
-		if (!media.has(key)) media.set(key, { kind, name, where });
+	const use = (key, kind, name, where, extra = {}) => {
+		if (!media.has(key)) media.set(key, { kind, name, where, ...extra });
 	};
 
 	/** A Tina file link → its caracms address (the key map's); until the map has it, the link as it was. */
@@ -432,13 +906,23 @@ export function converter({ collections, keys = {}, site = SITE }) {
 		return rel;
 	};
 
-	const image = (src, alt, where, opts) => {
-		const key = imageKey(src);
-		if (!key) {
-			if (typeof src === 'string' && src.trim()) warn(where, `"${src}" isn't an image in the media bucket, so it's left out`);
+	const image = (src, alt, where, opts, doc) => {
+		const found = imageSource(src, { from, publicFolder, doc });
+		if (!found) return undefined;
+		if (found.problem) {
+			warn(where, `"${src}" ${found.problem}, so it's left out`);
 			return undefined;
 		}
-		use(key, 'image', path.posix.basename(key), where);
+		const { source, key, name } = found;
+		if (source === 'local' && !found.file && !keys[key]) {
+			warn(where, `"${src}" isn't a file in the Tina checkout (looked for ${key}), so it's left out`);
+			return undefined;
+		}
+		if (source === 'remote' && !keys[key] && !fetchImages) {
+			warn(where, `"${src}" is an image on another site, so it's left out: run with --fetch-images to fetch it into the site's media`);
+			return undefined;
+		}
+		use(key, 'image', name, where, source === 'bucket' ? {} : { source, ...(found.file ? { file: found.file } : {}) });
 		const mapped = keys[key];
 		const value = imageValue(mapped?.key ?? key, alt, opts);
 		if (mapped?.w && mapped?.h) Object.assign(value, { w: mapped.w, h: mapped.h });
@@ -473,24 +957,31 @@ export function converter({ collections, keys = {}, site = SITE }) {
 			}
 			case 'toggle':
 			case 'number':
-			case 'date':
 				return raw;
+			case 'date': {
+				const day = dayOf(raw, site.timeZone ?? 'UTC');
+				if (day === null) warn(where, `"${raw}" isn't a date, so it's left out`);
+				return day ?? undefined;
+			}
 			case 'address':
 				return { href: rewriteHref(String(raw), where) };
 			case 'richText':
+				if (raw instanceof Body) return bodyRich(spec, raw.nodes, where, { builder: !!collections[doc?.collection]?.sections });
 				return richText(raw, { rewriteHref: (h) => rewriteHref(h, where), warn: (m) => warn(where, m) });
 			case 'reference':
 				return refPath(raw, spec.to, where);
 			case 'buttons':
 				return Array.isArray(raw) ? raw.map((b) => ({ label: b?.label ?? '', href: rewriteHref(b?.href ?? '', where), style: b?.style ?? spec.styles[0] })) : undefined;
 			case 'media': {
-				if (spec.object) return mediaObject(raw, where);
+				if (spec.object) return mediaObject(raw, where, doc);
 				const alt = spec.alt ? (parent?.[spec.alt] ?? '') : spec.titleAlt ? (doc.title ?? '') : '';
-				return image(raw, alt, where, { decorative: !spec.alt && !spec.titleAlt });
+				return image(raw, alt, where, { decorative: !spec.alt && !spec.titleAlt }, doc);
 			}
 			case 'list': {
 				if (!Array.isArray(raw)) return undefined;
 				if (spec.item?.kind === 'link') return raw.map((r) => ({ label: r?.label ?? '', href: rewriteHref(r?.href ?? '', where) }));
+				// A list of images (Tina's `image` with `list: true`): each a decorative image.
+				if (spec.item?.kind === 'media' && !spec.unwrap) return raw.map((r, i) => image(r, '', `${where}[${i}]`, { decorative: true }, doc)).filter((v) => v !== undefined);
 				// The unwrap comes first (M9 port friction 9): a list of one-text-field objects
 				// (`facts: [{ label: 'size M' }]`) has a text item too, and isn't a list of strings.
 				if (spec.unwrap) {
@@ -506,12 +997,12 @@ export function converter({ collections, keys = {}, site = SITE }) {
 		}
 	}
 
-	function mediaObject(raw, where) {
+	function mediaObject(raw, where, doc) {
 		if (!raw || typeof raw !== 'object') return undefined;
 		const kind = raw.kind ?? (raw.src ? 'image' : raw.playbackId ? 'video' : undefined);
 		if (kind === 'image') {
 			const focal = Number.isFinite(raw.focusX) && Number.isFinite(raw.focusY) ? [raw.focusX / 100, raw.focusY / 100] : undefined;
-			return image(raw.src, raw.alt ?? '', where, { focal });
+			return image(raw.src, raw.alt ?? '', where, { focal }, doc);
 		}
 		if (kind === 'video' && raw.playbackId) {
 			const out = { video: raw.playbackId, play: raw.playAs === 'player' ? 'player' : 'loop' };
@@ -538,7 +1029,101 @@ export function converter({ collections, keys = {}, site = SITE }) {
 		return out;
 	}
 
-	return { warnings, warn, media, fileHrefs, object, value, rewriteHref, image };
+	/** Text kept as rich text's plain text: caracms escapes only `\ * [ ]`. */
+	const plain = (s) => String(s).replace(/[\\*[\]]/g, (c) => `\\${c}`);
+	const richOf = (md, where) => richText(md, { rewriteHref: (h) => rewriteHref(h, where), warn: (m) => warn(where, m) });
+	const lineOf = (where, node) => `${where}, ${node.kind === 'rich' ? 'the text from line' : 'line'} ${node.line}`;
+	const declared = (spec, node) => spec.templates?.find((t) => t.name === node.name);
+
+	/**
+	 * A Markdown body held as one rich-text field: every document of its collection holds only
+	 * what rich text holds, or the collection is a section builder already (`builder`), whose
+	 * blocks are Tina's templates, so the body can't become blocks too. What rich text can't
+	 * hold is kept as its text where it has some, else left out, and named either way.
+	 */
+	function bodyRich(spec, nodes, where, { builder = false } = {}) {
+		const out = [];
+		const why = builder ? ' (the collection is a section builder, so its body stays rich text)' : '';
+		for (const node of nodes) {
+			const say = (m) => warn(lineOf(where, node), m);
+			if (node.kind === 'rich') out.push(...richOf(node.md, lineOf(where, node)));
+			else if (node.kind === 'drop') say(`${node.what} (${short(node.text)}), left out`);
+			else if (node.kind === 'html') {
+				say(`raw HTML (${short(node.text)}), kept as plain text`);
+				out.push({ p: plain(node.text) });
+			} else if (node.kind === 'component') say(declared(spec, node) ? `the MDX component <${node.name}>, left out${why}` : `an MDX component <${node.name}> that Tina's schema doesn't declare for this body, left out`);
+			else if (node.kind === 'image') say(`an image (${short(node.src)}), left out${why}`);
+			else if (node.kind === 'code') {
+				say(`a code block, kept as a plain paragraph${why}`);
+				if (node.code.trim()) out.push({ p: plain(node.code) });
+			} else if (node.kind === 'quote') {
+				say(`a block quote, kept as its paragraphs${why}`);
+				out.push(...richOf(node.md, where));
+			} else if (node.kind === 'table') {
+				say(`a table, kept as a paragraph per row${why}`);
+				for (const row of [node.header, ...node.rows]) out.push(...richOf(row.join(' | '), where));
+			}
+		}
+		return out.filter((b) => {
+			const v = Object.values(b)[0];
+			return Array.isArray(v) ? v.length > 0 : v !== '';
+		});
+	}
+
+	/**
+	 * A Markdown body as blocks (its collection's rule: some document holds more than rich text):
+	 * runs of rich text → the text block, an image → the image block (its title the caption), a
+	 * fenced code block → the code block, a block quote → the quote block, a table → the table
+	 * block, a declared MDX component → its own block (attributes as fields, its children as a
+	 * `children` field). The rest is named and left out, as bodyRich does.
+	 */
+	function bodyBlocks(spec, nodes, where, doc) {
+		const role = { ...DEFAULT_BODY_BLOCKS, ...(site.bodyBlocks ?? {}) };
+		const out = [];
+		const text = (units) => {
+			if (!units.length) return;
+			const last = out.at(-1);
+			if (last?.type === role.text) last.body.push(...units);
+			else out.push({ type: role.text, body: units });
+		};
+		const cell = (src, w) => (src === '' ? [] : richOf(src.replace(/<br\s*\/?>/gi, '\n'), w));
+		for (const node of nodes) {
+			const w = lineOf(where, node);
+			if (node.kind === 'rich') text(richOf(node.md, w));
+			else if (node.kind === 'drop') warn(w, `${node.what} (${short(node.text)}), left out`);
+			else if (node.kind === 'html') {
+				warn(w, `raw HTML (${short(node.text)}), kept as plain text`);
+				text([{ p: plain(node.text) }]);
+			} else if (node.kind === 'image') {
+				if (node.href) warn(w, `the image's link (${node.href}) is left out: an image block has no link`);
+				const value = image(node.src, node.alt, w, { decorative: !node.alt }, doc);
+				if (value) out.push({ type: role.image, image: value, ...(node.title ? { caption: node.title } : {}) });
+			} else if (node.kind === 'code') out.push({ type: role.code, code: node.code, ...(node.lang ? { language: node.lang } : {}) });
+			else if (node.kind === 'quote') out.push({ type: role.quote, body: richOf(node.md, w) });
+			else if (node.kind === 'table') {
+				const width = Math.max(node.header.length, ...node.rows.map((r) => r.length));
+				const padded = (cells) => [...cells, ...Array(Math.max(0, width - cells.length)).fill('')];
+				out.push({ type: role.table, header: padded(node.header).map((c) => cell(c, w)), rows: node.rows.map((r) => ({ cells: padded(r).map((c) => cell(c, w)) })) });
+			} else if (node.kind === 'component') {
+				const template = declared(spec, node);
+				if (!template) {
+					warn(w, `an MDX component <${node.name}> that Tina's schema doesn't declare for this body, left out`);
+					continue;
+				}
+				const key = blockKey(template.name, site);
+				const block = blocks.get(key);
+				for (const u of node.unread) warn(w, `<${node.name}>'s ${short(u)} isn't a value the script can read, so it's left out`);
+				const raw = { ...node.attrs };
+				const childField = template.fields?.find((f) => f.name === 'children');
+				if (childField) raw.children = node.children;
+				else if (node.children.trim()) warn(w, `<${node.name}>'s inner text is left out: Tina's schema gives it no children field`);
+				out.push({ type: key, ...object(block?.specs ?? [], raw, w, doc) });
+			}
+		}
+		return out;
+	}
+
+	return { warnings, warn, media, fileHrefs, object, value, rewriteHref, image, bodyRich, bodyBlocks };
 }
 
 // ── Layout: the editor's save (serialize.ts → savedForm, toJson), written out again ──────
@@ -614,17 +1199,40 @@ export function layout(value, shape, depth = 0) {
  * Tina's schema → what the conversion and the scaffold need: each collection (sections
  * or fields) with its compiled fields, the blocks by caracms key, and Site Settings.
  */
+/** A Tina template (a section's, or a body's MDX component) → its block, added to `blocks` once by its key. Returns the key. */
+function addTemplate(blocks, t, warnings, site) {
+	const k = blockKey(t.name, site);
+	const description = templateDescription(t);
+	const specs = withoutBlockDescription(compileFields(t.fields ?? [], `blocks.${t.name}`, site), description);
+	if (specs.some((s) => s.name === 'type')) throw new Error(`blocks.${t.name}: a field named "type" clashes with caracms's block type`);
+	const known = blocks.get(k);
+	if (known && known.template !== t.name) throw new Error(`Tina templates "${known.template}" and "${t.name}" both become the block "${k}": rename one in SITE.blockRenames`);
+	if (known && JSON.stringify(known.specs.map(strip)) !== JSON.stringify(specs.map(strip))) warnings.push(`blocks.${t.name}: its fields differ between collections; the first one's are used`);
+	if (!known) blocks.set(k, { template: t.name, label: t.label ?? t.name, help: blockHelp(description), specs });
+	return k;
+}
+
+/** The file extensions of each of Tina's collection formats. */
+const FORMAT_EXTENSIONS = { json: ['.json'], md: ['.md', '.markdown'], markdown: ['.md', '.markdown'], mdx: ['.mdx'], yaml: ['.yaml', '.yml'], yml: ['.yaml', '.yml'], toml: ['.toml'] };
+/** A collection with no `format` in the schema: any document file. */
+const ANY_DOCUMENT = ['.json', '.md', '.markdown', '.mdx', '.yaml', '.yml', '.toml'];
+
+/** A Tina collection's folder → its caracms key: the folder under `content/` (or an Astro site's `src/content/`), kebab case. */
+export const collectionKey = (tinaPath) => kebab(tinaPath.replace(/^(src\/)?content(\/|$)/, '').replace(/\/+$/, ''));
+
 export function readSchema(schema, site = SITE) {
 	/** @type {Record<string, any>} */
 	const collections = {};
 	const blocks = new Map(); // key → { template, label, specs }
 	const warnings = [];
+	const SETTINGS = settingsName(site);
 	for (const c of schema.collections) {
 		if (c.name === SETTINGS) continue;
-		const folder = c.path.replace(/^content\/?/, '').replace(/\/+$/, '');
-		const key = kebab(folder);
+		const key = collectionKey(c.path);
 		const templates = c.fields.find((f) => f.type === 'object' && f.list && f.templates);
 		const own = c.fields.filter((f) => f !== templates && !f.isTitle && !(templates && (f.name === 'seo' || (f.name === 'hidden' && f.type === 'boolean'))) && !(!templates && f.name === 'seo'));
+		const specs = compileFields(own, c.name, site);
+		const bodyField = c.fields.find((f) => f.isBody && f.type === 'rich-text');
 		const entry = {
 			tina: c,
 			key,
@@ -634,22 +1242,15 @@ export function readSchema(schema, site = SITE) {
 			titleField: c.fields.find((f) => f.isTitle)?.name,
 			hasSeo: c.fields.some((f) => f.name === 'seo' && f.type === 'object'),
 			hasHidden: !!templates && c.fields.some((f) => f.name === 'hidden' && f.type === 'boolean'),
-			specs: compileFields(own, c.name, site),
+			specs,
 			blockKeys: [],
+			extensions: c.format ? (FORMAT_EXTENSIONS[c.format] ?? []) : ANY_DOCUMENT,
+			// The Markdown body's field (Tina's `isBody`), and how it's held: 'rich' until a document needs blocks (decideBodies).
+			body: bodyField ? { name: bodyField.name, spec: specs.find((s) => s.name === bodyField.name), mode: 'rich', needs: [] } : null,
 		};
-		if (templates) {
-			for (const t of templates.templates) {
-				const k = blockKey(t.name, site);
-				const description = templateDescription(t);
-				const specs = withoutBlockDescription(compileFields(t.fields, `blocks.${t.name}`, site), description);
-				if (specs.some((s) => s.name === 'type')) throw new Error(`blocks.${t.name}: a field named "type" clashes with caracms's block type`);
-				const known = blocks.get(k);
-				if (known && known.template !== t.name) throw new Error(`Tina templates "${known.template}" and "${t.name}" both become the block "${k}": rename one in SITE.blockRenames`);
-				if (known && JSON.stringify(known.specs.map(strip)) !== JSON.stringify(specs.map(strip))) warnings.push(`blocks.${t.name}: its fields differ between collections; the first one's are used`);
-				if (!known) blocks.set(k, { template: t.name, label: t.label ?? t.name, help: blockHelp(description), specs });
-				entry.blockKeys.push(k);
-			}
-		}
+		if (c.format && !FORMAT_EXTENSIONS[c.format]) warnings.push(`${c.path}: Tina's format "${c.format}" isn't one the script reads, so the collection has no documents`);
+		if (c.match?.include || c.match?.exclude) warnings.push(`${c.path}: Tina's match (${JSON.stringify(c.match)}) isn't applied: every document file in the folder is read`);
+		if (templates) for (const t of templates.templates) entry.blockKeys.push(addTemplate(blocks, t, warnings, site));
 		collections[c.name] = entry;
 	}
 	const settings = schema.collections.find((c) => c.name === SETTINGS);
@@ -658,7 +1259,72 @@ export function readSchema(schema, site = SITE) {
 	const settingsSpecs = withoutPaths(allSettingsSpecs, sharedBlocks.flatMap((b) => b.moved));
 	/** @type {string[]} Hint lines `findHolders` fills in. */
 	const holderCandidates = [];
-	return { collections, blocks, settings, settingsSpecs, sharedBlocks, warnings, holderCandidates };
+	// Tina's public folder (media.tina.publicFolder), where a site path's file is: the adapt table's, else the schema's, else `public`.
+	const media = schema.config?.media?.tina ?? schema.media?.tina;
+	const publicFolder = site.publicFolder ?? (typeof media?.publicFolder === 'string' ? media.publicFolder : 'public');
+	return { collections, blocks, settings, settingsSpecs, sharedBlocks, warnings, holderCandidates, publicFolder };
+}
+
+/** The synthetic specs of a rich body's blocks (`spec`: the body's rich-text field, for its headings and links). */
+export function bodyBlockSpecs(spec) {
+	const rich = (name, label, extra = {}) => ({ name, label, kind: 'richText', headings: [], links: spec?.links ?? true, ...extra });
+	return {
+		text: { label: 'Text', specs: [rich('body', 'Text', { headings: spec?.headings ?? ['h2', 'h3'] })] },
+		image: { label: 'Image', specs: [{ name: 'image', label: 'Image', kind: 'media', only: 'image', alt: null }, { name: 'caption', label: 'Caption', kind: 'text' }] },
+		code: { label: 'Code', specs: [{ name: 'code', label: 'Code', kind: 'text', multiline: true }, { name: 'language', label: 'Language', kind: 'text', help: 'The language it’s written in, for its colours: js, css, bash…' }] },
+		quote: { label: 'Quote', specs: [rich('body', 'Quote')] },
+		table: {
+			label: 'Table',
+			specs: [
+				{ name: 'header', label: 'Header row', kind: 'list', item: rich('cell', 'Heading cell') },
+				{ name: 'rows', label: 'Rows', kind: 'list', fields: [{ name: 'cells', label: 'Cells', kind: 'list', item: rich('cell', 'Cell') }] },
+			],
+		},
+	};
+}
+
+/**
+ * The rich-body rule, per collection (so every document of one has one shape): a collection
+ * whose `isBody` field holds, in any of its documents, what only a block holds (an image, a
+ * code block, a block quote, a table, a declared MDX component) has its body as blocks: it
+ * becomes a section builder whose blocks are the body's (text, image, code, quote, table, and
+ * each MDX component Tina declares for the body), its other fields the page's. Otherwise the
+ * body stays one rich-text field. A collection that is a section builder already keeps its
+ * body as rich text, with a warning (its blocks are Tina's templates). `docs`: the loaded
+ * documents by collection name.
+ */
+export function decideBodies(read, docs, site = SITE) {
+	const role = { ...DEFAULT_BODY_BLOCKS, ...(site.bodyBlocks ?? {}) };
+	for (const c of Object.values(read.collections)) {
+		if (!c.body) continue;
+		const templates = c.body.spec?.templates ?? [];
+		const needs = new Set();
+		for (const d of docs[c.tina.name] ?? []) {
+			const body = d.raw[c.body.name];
+			if (body instanceof Body) for (const n of bodyNeeds(body.nodes, templates)) needs.add(n);
+		}
+		c.body.needs = [...needs].sort();
+		if (!needs.size) continue;
+		if (c.sections) {
+			read.warnings.push(`${c.tina.path}: its body (${c.body.name}) holds ${c.body.needs.join(', ')} in some documents, but the collection is a section builder already (its blocks are Tina's templates), so the body stays rich text; each thing it can't hold is named below`);
+			continue;
+		}
+		c.body.mode = 'blocks';
+		c.sections = true;
+		c.blocksField = c.body.name;
+		// A section builder's `hidden` is the document's own (a hidden page), as for Tina's templates.
+		c.hasHidden = c.tina.fields.some((f) => f.name === 'hidden' && f.type === 'boolean');
+		c.specs = c.specs.filter((s) => s.name !== c.body.name && !(c.hasHidden && s.name === 'hidden'));
+		const synthetic = bodyBlockSpecs(c.body.spec);
+		for (const [r, b] of Object.entries(synthetic)) {
+			const key = role[r];
+			const known = read.blocks.get(key);
+			if (known && !known.body) throw new Error(`The body block "${key}" (${r}) is also Tina's template "${known.template}": give the body's another key in SITE.bodyBlocks`);
+			if (!known) read.blocks.set(key, { template: null, body: true, label: b.label, specs: b.specs.map((s) => ({ ...s, at: `blocks.${key}.${s.name}` })) });
+			c.blockKeys.push(key);
+		}
+		for (const t of templates) c.blockKeys.push(addTemplate(read.blocks, t, read.warnings, site));
+	}
 }
 
 /** The spec at a dotted path in one level's specs (`newsletter.heading`), or undefined. */
@@ -778,26 +1444,140 @@ export function withoutBlockDescription(specs, description) {
 
 const strip = ({ tina: _t, at: _a, ...rest }) => JSON.stringify(rest, (k, v) => (k === 'tina' || k === 'at' ? undefined : v));
 
-/** Every `.json` file under a folder, as posix paths relative to it, sorted. */
-function jsonFiles(root, rel = '') {
+/** Every file under a folder with one of `extensions`, as posix paths relative to it, sorted. */
+export function contentFiles(root, extensions = ['.json'], rel = '') {
 	const dir = path.join(root, rel);
 	if (!existsSync(dir)) return [];
 	const out = [];
 	for (const name of readdirSync(dir).sort()) {
 		const r = rel ? `${rel}/${name}` : name;
-		if (statSync(path.join(root, r)).isDirectory()) out.push(...jsonFiles(root, r));
-		else if (name.endsWith('.json')) out.push(r);
+		if (statSync(path.join(root, r)).isDirectory()) out.push(...contentFiles(root, extensions, r));
+		else if (extensions.includes(path.extname(name).toLowerCase())) out.push(r);
 	}
 	return out;
 }
+/** A document file's name in its collection: its path without the extension. */
+const docName = (file) => file.slice(0, file.length - path.extname(file).length);
 
-const seoOf = (raw, conv, where) => {
+/** The `yaml` package's parser: from beside this script (the package's copy), else through the site's caracms. Sync, so the conversion stays sync. */
+export function loadYaml(root = process.cwd()) {
+	const tries = [() => createRequire(import.meta.url)('yaml'), () => createRequire(path.join(path.dirname(createRequire(path.join(root, 'package.json')).resolve('caracms')), '..', 'package.json'))('yaml')];
+	for (const t of tries) {
+		try {
+			return t().parse;
+		} catch {
+			// next
+		}
+	}
+	throw new Error(`The yaml package can't be found (a dependency of caracms): run this from the site's root after an install.`);
+}
+
+/**
+ * A Markdown or MDX file → `{ data, body, first }` (the frontmatter's fields, the body, and
+ * the body's first line in the file), or `{ skip }` with why: only YAML frontmatter is read.
+ */
+export function splitFrontmatter(text, parse) {
+	const src = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+	if (/^\+\+\+[ \t]*\n/.test(src)) return { skip: 'its frontmatter is TOML (+++), which the script reads only as YAML' };
+	if (/^(---[ \t]*json[ \t]*\n|;;;[ \t]*\n|\{)/i.test(src)) return { skip: 'its frontmatter is JSON, which the script reads only as YAML' };
+	const m = /^---[ \t]*(?:ya?ml)?[ \t]*\n(?:([\s\S]*?)\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(src);
+	if (!m) return { data: {}, body: src, first: 1 };
+	let data;
+	try {
+		data = parse(m[1] ?? '') ?? {};
+	} catch (error) {
+		throw new Error(`its frontmatter isn't YAML the script can read: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
+	}
+	if (typeof data !== 'object' || Array.isArray(data)) throw new Error("its frontmatter isn't a list of fields");
+	return { data, body: src.slice(m[0].length), first: (m[0].match(/\n/g)?.length ?? 0) + 1 };
+}
+
+/**
+ * One document file → its raw fields as Tina's JSON would hold them, or `{ skip }`: JSON and
+ * YAML files as they are; Markdown and MDX from their frontmatter, the body under the
+ * collection's `isBody` field as a Body. `where` names it in errors.
+ */
+export function readDocument(file, c, { parseYaml, where }) {
+	const ext = path.extname(file).toLowerCase();
+	const text = readFileSync(file, 'utf8');
+	const fail = (why) => new Error(`${where}: ${why}`);
+	if (ext === '.json') {
+		try {
+			return { raw: JSON.parse(text) };
+		} catch (error) {
+			throw fail(`it isn't JSON the script can read: ${error instanceof Error ? error.message : error}`);
+		}
+	}
+	if (ext === '.toml') return { skip: "it's TOML, which the script doesn't read" };
+	const parse = parseYaml ?? loadYaml();
+	if (ext === '.yaml' || ext === '.yml') {
+		let raw;
+		try {
+			raw = parse(text) ?? {};
+		} catch (error) {
+			throw fail(`it isn't YAML the script can read: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
+		}
+		return { raw };
+	}
+	let split;
+	try {
+		split = splitFrontmatter(text, parse);
+	} catch (error) {
+		throw fail(error instanceof Error ? error.message : String(error));
+	}
+	if (split.skip) return { skip: split.skip };
+	const raw = { ...split.data };
+	const warnings = [];
+	if (c?.body) raw[c.body.name] = new Body(split.body, { first: split.first, mdx: ext === '.mdx' });
+	else if (split.body.trim()) warnings.push(`${where}: it has a body, but Tina's schema gives the collection no body field (isBody), so the body is left out`);
+	return { raw, warnings };
+}
+
+/**
+ * Every document of every collection, read (nothing converted): `{ docs, settings, warnings }`,
+ * `docs` by collection name, each `{ file, rel, where, raw }`. A skipped file is a warning.
+ */
+export function loadDocuments(read, from, { parseYaml, site = SITE } = {}) {
+	const warnings = [];
+	const docs = {};
+	const load = (c, folderRel, extensions) => {
+		const folder = path.join(from, folderRel);
+		const out = [];
+		const seen = new Map();
+		for (const file of contentFiles(folder, extensions)) {
+			const where = `${folderRel.replace(/\/+$/, '')}/${file}`;
+			const name = docName(file);
+			if (seen.has(name)) {
+				warnings.push(`${where}: ${seen.get(name)} has the same name, so this one is skipped`);
+				continue;
+			}
+			const got = readDocument(path.join(folder, file), c, { parseYaml, where });
+			if (got.skip) {
+				warnings.push(`${where}: skipped, since ${got.skip}`);
+				continue;
+			}
+			warnings.push(...(got.warnings ?? []));
+			if (!got.raw || typeof got.raw !== 'object' || Array.isArray(got.raw)) {
+				warnings.push(`${where}: skipped, since it isn't a list of fields`);
+				continue;
+			}
+			seen.set(name, where);
+			out.push({ file: path.join(folder, file), rel: file, name, where, raw: got.raw });
+		}
+		return out;
+	};
+	for (const c of Object.values(read.collections)) docs[c.tina.name] = load(c, c.tina.path, c.extensions);
+	const settings = read.settings ? load(null, read.settings.path, read.settings.format ? (FORMAT_EXTENSIONS[read.settings.format] ?? []) : ANY_DOCUMENT)[0] : undefined;
+	return { docs, settings, warnings };
+}
+
+const seoOf = (raw, conv, where, doc) => {
 	if (!raw || typeof raw !== 'object') return undefined;
 	const out = {};
 	if (raw.metaTitle) out.title = raw.metaTitle;
 	if (raw.metaDescription) out.description = raw.metaDescription;
 	if (raw.ogImage) {
-		const image = conv.image(raw.ogImage, raw.ogImageAlt ?? '', at(where, 'ogImage'));
+		const image = conv.image(raw.ogImage, raw.ogImageAlt ?? '', at(where, 'ogImage'), {}, doc);
 		if (image) out.image = image;
 	}
 	return Object.keys(out).length ? out : undefined;
@@ -822,7 +1602,7 @@ export function findHolders(read, from, site = SITE) {
 	read.holderCandidates.length = 0;
 	const pages = Object.values(read.collections).find((c) => c.key === 'pages' && c.sections);
 	if (!pages) return holders;
-	const names = new Set(jsonFiles(path.join(from, pages.tina.path)).map((f) => f.replace(/\.json$/, '')));
+	const names = new Set(contentFiles(path.join(from, pages.tina.path), pages.extensions ?? ['.json']).map(docName));
 	for (const c of Object.values(read.collections)) {
 		if (c === pages || c.key === 'pages') continue;
 		const page = site.holders?.[c.key];
@@ -845,28 +1625,29 @@ export function findHolders(read, from, site = SITE) {
 
 /**
  * Convert every document. Returns `{ read, conv, docs }`; nothing is written.
- * `keys`: the key map (Tina bucket key → `{ key, w, h }`); a key it lacks is kept as Tina's,
+ * `keys`: the key map (a Tina media key → `{ key, w, h }`); a key it lacks is kept as Tina's,
  * and `conv.media` lists every key used, so the run can fill the map and convert again.
- * `recipients`: the `--recipients` address, or undefined.
- * @param {{ from: string, schema: any, keys?: Record<string, { key: string, w?: number, h?: number }>, site?: SiteTable, recipients?: string }} args
+ * `recipients`: the `--recipients` address, or undefined. `fetchImages`: `--fetch-images`.
+ * `parseYaml`: the YAML parser (loadYaml's, when left out).
+ * @param {{ from: string, schema: any, keys?: Record<string, { key: string, w?: number, h?: number }>, site?: SiteTable, recipients?: string, fetchImages?: boolean, parseYaml?: (text: string) => unknown }} args
  */
-export function convertAll({ from, schema, keys = {}, site = SITE, recipients }) {
+export function convertAll({ from, schema, keys = {}, site = SITE, recipients, fetchImages = false, parseYaml }) {
 	const read = readSchema(schema, site);
+	const loaded = loadDocuments(read, from, { parseYaml, site });
+	decideBodies(read, loaded.docs, site);
 	const holders = findHolders(read, from, site);
-	const conv = converter({ collections: read.collections, keys, site });
-	conv.warnings.push(...read.warnings);
+	const conv = converter({ collections: read.collections, keys, site, from, publicFolder: read.publicFolder, fetchImages, blocks: read.blocks });
+	conv.warnings.push(...read.warnings, ...loaded.warnings);
 	const docs = []; // { rel, data, shape }
 
 	for (const c of Object.values(read.collections)) {
-		const folder = path.join(from, c.tina.path);
-		for (const file of jsonFiles(folder)) {
-			const where = `${c.tina.path}/${file}`;
-			const raw = JSON.parse(readFileSync(path.join(folder, file), 'utf8'));
-			let name = file.replace(/\.json$/, '');
+		for (const d of loaded.docs[c.tina.name] ?? []) {
+			const { where, raw } = d;
+			let name = d.name;
 			if (c.sections && name === site.homeFile) name = 'index';
 			const rel = `content/${c.key}/${name}.json`;
 			const title = (c.titleField ? raw[c.titleField] : undefined) ?? name;
-			const doc = { title };
+			const doc = { title, file: d.file, collection: c.tina.name };
 			const data = { $schema: `${'../'.repeat(rel.split('/').length - 1)}schemas/${c.key}.schema.json`, title };
 			if (c.hasHidden && raw.hidden === true) {
 				if (name === 'index') conv.warn(where, "the home page can't be hidden in caracms, so it's shown");
@@ -876,7 +1657,10 @@ export function convertAll({ from, schema, keys = {}, site = SITE, recipients })
 			if (c.key === 'pages' && holders.has(name)) data.holds = holders.get(name);
 			const own = Object.fromEntries(Object.entries(raw).filter(([k]) => ![c.titleField, c.blocksField, ...(c.hasSeo ? ['seo'] : []), ...(c.hasHidden ? ['hidden'] : [])].includes(k)));
 			Object.assign(data, conv.object(c.specs, own, where, doc));
-			if (c.sections) {
+			if (c.body?.mode === 'blocks') {
+				const body = raw[c.body.name];
+				data.blocks = body instanceof Body ? conv.bodyBlocks(c.body.spec, body.nodes, at(where, c.body.name), doc) : [];
+			} else if (c.sections) {
 				const blocksRaw = raw[c.blocksField] ?? [];
 				data.blocks = blocksRaw.map((b, i) => {
 					const w = at(where, `${c.blocksField}[${i}]`);
@@ -886,7 +1670,7 @@ export function convertAll({ from, schema, keys = {}, site = SITE, recipients })
 					return { type: key, ...conv.object(block.specs, b, w, doc) };
 				});
 			}
-			const seo = c.hasSeo ? seoOf(raw.seo, conv, at(where, 'seo')) : undefined;
+			const seo = c.hasSeo ? seoOf(raw.seo, conv, at(where, 'seo'), doc) : undefined;
 			if (seo) data.seo = seo;
 			const keys = shapesOf(c.specs);
 			keys.set('seo', SEO_SHAPE);
@@ -895,9 +1679,10 @@ export function convertAll({ from, schema, keys = {}, site = SITE, recipients })
 		}
 	}
 
-	const settingsFile = read.settings ? jsonFiles(path.join(from, read.settings.path))[0] : undefined;
-	const settingsWhere = settingsFile ? `${read.settings.path}/${settingsFile}` : 'Site Settings';
-	const settingsRaw = settingsFile ? JSON.parse(readFileSync(path.join(from, read.settings.path, settingsFile), 'utf8')) : {};
+	const settingsFile = loaded.settings;
+	const settingsWhere = settingsFile ? settingsFile.where : 'Site Settings';
+	const settingsRaw = settingsFile ? settingsFile.raw : {};
+	const settingsDoc = { title: 'Site Settings', file: settingsFile?.file };
 
 	// The shared blocks: moved Site Settings fields converted as they were, and the code's words.
 	for (const b of read.sharedBlocks) {
@@ -908,7 +1693,7 @@ export function convertAll({ from, schema, keys = {}, site = SITE, recipients })
 			if (spec.from) {
 				const parentPath = spec.from.split('.').slice(0, -1).join('.');
 				const parent = parentPath ? valueAt(settingsRaw, parentPath) : settingsRaw;
-				v = conv.value(spec, valueAt(settingsRaw, spec.from), parent, `${settingsWhere}.${spec.from}`, { title: b.title });
+				v = conv.value(spec, valueAt(settingsRaw, spec.from), parent, `${settingsWhere}.${spec.from}`, { title: b.title, file: settingsFile?.file });
 			} else if (spec.kind === 'text') v = spec.word;
 			else {
 				const href = spec.word.hrefFrom ? valueAt(settingsRaw, spec.word.hrefFrom) : spec.word.href;
@@ -936,11 +1721,11 @@ export function convertAll({ from, schema, keys = {}, site = SITE, recipients })
 			editors: rows(raw.adminAccess?.allow, 'entry'),
 			brand,
 		};
-		const seo = seoOf(raw.defaultSeo, conv, at(where, 'defaultSeo'));
+		const seo = seoOf(raw.defaultSeo, conv, at(where, 'defaultSeo'), settingsDoc);
 		if (seo) data.seo = seo;
 		if (raw.googleTag) data.googleTag = raw.googleTag;
 		data.formRecipients = Object.fromEntries(Object.keys(forms).sort().map((form) => [form, recipients ? [recipients] : rows(forms[form], 'address')]));
-		const own = conv.object(read.settingsSpecs, Object.fromEntries(Object.entries(raw).filter(([k]) => !OWN_SETTINGS.has(k))), where, { title: 'Site Settings' });
+		const own = conv.object(read.settingsSpecs, Object.fromEntries(Object.entries(raw).filter(([k]) => !OWN_SETTINGS.has(k))), where, settingsDoc);
 		// Every file link's old address goes to its new one (the whole site's links are converted by now), then the table's own.
 		const fileRedirects = [...conv.fileHrefs.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([href, sourceKey]) => ({ from: href, to: fileAddress(keys[sourceKey].key) }));
 		const redirects = [...fileRedirects, ...(site.redirects ?? [])];
@@ -1033,11 +1818,13 @@ function entryFromObject(obj, media, tools) {
  * the key exists, never a delete or an overwrite (an old copy stays where it is). `unreadable`
  * lists the keys whose bytes couldn't be read (or weren't an image); the run stops on any.
  */
-export async function resolveKeys(media, map, tools, creds) {
+export async function resolveKeys(allMedia, map, tools, creds) {
 	const learned = [];
 	const unreadable = [];
 	const rekeyed = [];
 	const stamped = [];
+	// Only the bucket's keys: the checkout's files and other sites' images are resolveOutside's.
+	const media = new Map([...allMedia].filter(([, m]) => !m.source || m.source === 'bucket'));
 	for (const old of [...media.keys()].sort()) {
 		const had = map[old];
 		if (had && !creds) continue;
@@ -1083,7 +1870,91 @@ export async function resolveKeys(media, map, tools, creds) {
 	return { learned, unreadable, rekeyed, stamped, copied, kept };
 }
 
-/** The installed caracms's plain-JS tools (bin/media.mjs): keyFor, keyName, cleanName, signS3, readS3Env. */
+/** An image from another site: its bytes, or null when it can't be fetched (`--fetch-images` only). */
+async function fetchImage(url) {
+	try {
+		const res = await fetch(url, { headers: { accept: 'image/*' }, redirect: 'follow', signal: AbortSignal.timeout(120_000) });
+		if (!res.ok) return { problem: `answered ${res.status}` };
+		return { bytes: new Uint8Array(await res.arrayBuffer()) };
+	} catch (error) {
+		return { problem: `couldn't be fetched (${error instanceof Error ? error.message : error})` };
+	}
+}
+
+/** The hash part of an upload-shaped key (`uploads/<12 hex>/…`), or null. */
+const hashOf = (key) => /^uploads\/([0-9a-f]{12})\//.exec(key ?? '')?.[1] ?? null;
+
+/**
+ * The images that aren't in the media bucket: each file in the Tina checkout, and each image
+ * on another site, keyed by its bytes as the upload route keys them (`checkImage`), and then,
+ * with a `target`, uploaded into the site's media (`importImage`, as `caracms media import`).
+ *
+ * - A checkout's file is read and hashed on every run, so a file changed in Tina gets its new
+ *   key. While its bytes hash as its map entry's key does, the entry stands (its key may be one
+ *   the site's media already held for those bytes under another name).
+ * - An image on another site is fetched once (`media.get(url)` is only there with
+ *   `--fetch-images`, or when the map has it): the map then answers. It's fetched again only to
+ *   be uploaded, and only with `fetchImages`.
+ * - With `target` (`{ cloud }` or `{ creds }`), each is uploaded unless something is already
+ *   under its `uploads/<hash>/`, which is then its key. `unchecked` names those that couldn't
+ *   be checked (a fetched image from the map, without `fetchImages`).
+ * `unreadable`: `[{ key, why }]`, the images whose bytes couldn't be read or aren't an image
+ * the library takes. The run stops on any, as for the bucket's.
+ */
+/**
+ * @param {Map<string, any>} allMedia
+ * @param {Record<string, { key: string, w?: number, h?: number }>} map
+ * @param {any} tools
+ * @param {{ target?: { cloud?: { key: string, url: string }, creds?: Record<string, string> } | null, fetchImages?: boolean, fetcher?: (url: string) => Promise<{ bytes?: Uint8Array, problem?: string }> }} [options]
+ */
+export async function resolveOutside(allMedia, map, tools, { target = null, fetchImages = false, fetcher = fetchImage } = {}) {
+	/** @type {{ learned: string[], rekeyed: string[], unreadable: { key: string, why: string }[], uploaded: string[], existed: string[], unchecked: string[] }} */
+	const out = { learned: [], rekeyed: [], unreadable: [], uploaded: [], existed: [], unchecked: [] };
+	const media = [...allMedia].filter(([, m]) => m.source === 'local' || m.source === 'remote').sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	const checked = new Map();
+	for (const [old, m] of media) {
+		const had = map[old];
+		let bytes = null;
+		if (m.source === 'local' && m.file) bytes = new Uint8Array(readFileSync(m.file));
+		else if (m.source === 'remote' && !had && fetchImages) {
+			const got = await fetcher(old);
+			if (!got.bytes) {
+				out.unreadable.push({ key: old, why: got.problem });
+				continue;
+			}
+			bytes = got.bytes;
+		}
+		if (!bytes) continue; // the map's entry stands (a file gone from the checkout, a fetched image)
+		const keyed = tools.checkImage(bytes, m.name);
+		if (!keyed.ok) {
+			out.unreadable.push({ key: old, why: keyed.message });
+			continue;
+		}
+		checked.set(old, { ...keyed, bytes });
+		if (had && hashOf(had.key) === keyed.hash) continue;
+		map[old] = { key: keyed.key, w: keyed.sniffed.w, h: keyed.sniffed.h };
+		(had ? out.rekeyed : out.learned).push(old);
+	}
+	if (!target || out.unreadable.length) return out;
+	for (const [old, m] of media) {
+		let item = checked.get(old);
+		if (!item && m.source === 'remote' && fetchImages) {
+			const got = await fetcher(old);
+			const keyed = got.bytes ? tools.checkImage(got.bytes, m.name) : null;
+			if (keyed?.ok) item = { ...keyed, bytes: got.bytes };
+		}
+		if (!item) {
+			out.unchecked.push(old);
+			continue;
+		}
+		const put = await tools.importImage(target, { ...item, name: m.name });
+		(put.existed ? out.existed : out.uploaded).push(put.key);
+		if (put.key !== map[old].key || put.w !== map[old].w || put.h !== map[old].h) map[old] = { key: put.key, w: put.w, h: put.h };
+	}
+	return out;
+}
+
+/** The installed caracms's plain-JS tools (bin/media.mjs): keyFor, keyName, cleanName, signS3, readS3Env, checkImage, importImage, readCloudEnv; and `yaml`'s parser. */
 async function caracmsTools(root) {
 	const require = createRequire(path.join(root, 'package.json'));
 	let entry;
@@ -1094,7 +1965,9 @@ async function caracmsTools(root) {
 	}
 	const pkg = path.resolve(path.dirname(entry), '..');
 	const media = await import(pathToFileURL(path.join(pkg, 'bin/media.mjs')).href);
-	return { ...media, packageRoot: pkg };
+	if (typeof media.checkImage !== 'function' || typeof media.importImage !== 'function') throw new Error(`The installed caracms is older than this script (its bin/media.mjs has no checkImage and importImage): install the caracms this script came with.`);
+	const parseYaml = createRequire(path.join(pkg, 'package.json'))('yaml').parse;
+	return { ...media, parseYaml, packageRoot: pkg };
 }
 
 // ── The scaffold: a starting caracms.config.ts from the same specs ─────────────────────
@@ -1307,14 +2180,14 @@ export function parseArgs(argv) {
 	const out = { flags: new Set() };
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
-		if (a === '--scaffold-config' || a === '--force') out.flags.add(a.slice(2));
+		if (a === '--scaffold-config' || a === '--force' || a === '--fetch-images') out.flags.add(a.slice(2));
 		else if (a === '--from' || a === '--to' || a === '--recipients') out[a.slice(2)] = argv[++i];
 		else throw new Error(`Unknown argument: ${a}`);
 	}
 	return out;
 }
 
-const USAGE = 'Usage: node scripts/tina-to-caracms.mjs --from <a built Tina checkout> [--to .] [--recipients <address>] [--scaffold-config [--force]]';
+const USAGE = 'Usage: node scripts/tina-to-caracms.mjs --from <a built Tina checkout> [--to .] [--recipients <address>] [--fetch-images] [--scaffold-config [--force]]';
 
 async function main() {
 	let args;
@@ -1352,16 +2225,34 @@ async function main() {
 	// (from the bucket's bytes for a key it lacks), and the second converts with the new keys.
 	const keysFile = path.join(TO, KEYS_FILE);
 	const map = readKeys(keysFile);
-	const first = convertAll({ from: FROM, schema, keys: map, recipients: args.recipients });
+	const mapBefore = JSON.stringify(map);
+	const fetchImages = args.flags.has('fetch-images');
+	const options = { from: FROM, schema, recipients: args.recipients, fetchImages, parseYaml: tools.parseYaml };
+	const first = convertAll({ ...options, keys: map });
 	const keys = await resolveKeys(first.conv.media, map, tools, s3);
 	if (keys.unreadable.length) {
 		const why = s3 ? "can't be read from the bucket (missing, or not an image where an image is used)" : `aren't in ${KEYS_FILE}, and there are no S3_* settings (${credsMissing.join(', ')}) to read them`;
 		console.error(`These media keys ${why}, so nothing was written. Fix them in the Tina content, or run with the bucket's S3_* settings:\n  ${keys.unreadable.map((k) => `${k} (${first.conv.media.get(k).where})`).join('\n  ')}`);
 		return 1;
 	}
-	if (keys.learned.length || keys.rekeyed.length || keys.stamped.length) writeFileSync(keysFile, keysText(map));
+	// The images that aren't in the bucket go into the site's media: its CaraCMS Cloud folder
+	// with the key (unless the config says self-hosted), else its own bucket with S3_*.
+	const configFile = path.join(TO, 'caracms.config.ts');
+	const services = existsSync(configFile) ? (/^\s*services:\s*['"]([a-z-]+)['"]/m.exec(readFileSync(configFile, 'utf8'))?.[1] ?? null) : null;
+	const cloud = tools.readCloudEnv(process.env, TO, services);
+	const target = cloud ? { cloud } : s3 ? { creds: s3 } : null;
+	const outside = await resolveOutside(first.conv.media, map, tools, { target, fetchImages });
+	if (outside.unreadable.length) {
+		console.error(`These images can't be read, so nothing was written. Fix them in the Tina content:\n  ${outside.unreadable.map((u) => `${u.key}: ${u.why} (${first.conv.media.get(u.key).where})`).join('\n  ')}`);
+		return 1;
+	}
+	// Written when an entry moved (and so, on a first run, only when there are entries).
+	if (JSON.stringify(map) !== mapBefore) {
+		mkdirSync(path.dirname(keysFile), { recursive: true });
+		writeFileSync(keysFile, keysText(map));
+	}
 
-	const { read, conv, docs } = convertAll({ from: FROM, schema, keys: map, recipients: args.recipients });
+	const { read, conv, docs } = convertAll({ ...options, keys: map });
 
 	if (args.flags.has('scaffold-config')) {
 		const file = path.join(TO, 'caracms.config.ts');
@@ -1392,8 +2283,19 @@ async function main() {
 		counts[c] = (counts[c] ?? 0) + 1;
 	}
 	console.log(`Wrote content/: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}.`);
-	const kinds = [...conv.media.values()];
+	const kinds = [...conv.media.values()].filter((m) => !m.source || m.source === 'bucket');
 	console.log(`Media: ${kinds.filter((m) => m.kind === 'image').length} images and ${kinds.filter((m) => m.kind === 'file').length} files by their bytes' keys; ${keys.learned.length} new in ${KEYS_FILE}.`);
+	const others = [...conv.media.values()].filter((m) => m.source === 'local' || m.source === 'remote');
+	if (others.length) {
+		const local = others.filter((m) => m.source === 'local').length;
+		const where = cloud ? 'CaraCMS Cloud' : `the site's bucket (${s3?.S3_BUCKET})`;
+		const upload = target
+			? `${outside.uploaded.length} uploaded to ${where}, ${outside.existed.length} already there${outside.unchecked.length ? `; ${outside.unchecked.length} not checked (fetched before: run with --fetch-images to check they're there): ${outside.unchecked.join(', ')}` : ''}`
+			: "not uploaded yet: run again with CARACMS_CLOUD_KEY (on CaraCMS Cloud) or the site's S3_* settings before the site shows them";
+		console.log(`Images not in the bucket: ${local} from the Tina checkout's files and ${others.length - local} from other sites, by their bytes' keys (${outside.learned.length} new in ${KEYS_FILE}, ${outside.rekeyed.length} changed in Tina); ${upload}.`);
+	}
+	const bodies = Object.values(read.collections).filter((c) => c.body?.mode === 'blocks');
+	if (bodies.length) console.log(`Bodies as blocks: ${bodies.map((c) => `${c.key} (its ${c.body.name} holds ${c.body.needs.join(', ')}: a section builder with the blocks ${c.blockKeys.join(', ')})`).join('; ')}.`);
 	if (s3) {
 		console.log(`Bucket: every source checked against its ETag: ${keys.rekeyed.length} replaced in Tina and re-keyed by their new bytes, ${keys.stamped.length} unchanged with their ETag recorded; ${keys.copied.length} copied to their caracms keys, ${keys.kept.length} already there.`);
 		if (keys.rekeyed.length) console.log(`Re-keyed (the old copy stays in the bucket):\n  ${keys.rekeyed.map((k) => `${k} → ${map[k].key}`).join('\n  ')}`);

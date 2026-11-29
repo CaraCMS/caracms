@@ -200,8 +200,9 @@ The list's steps, for orientation (what `init` prints is the one to follow):
 3. Copy the images: `caracms media push`, with the old bucket's `S3_*` on its command line
    (README: *Moving a site's images in*). *Check:* `failed: 0`, and a second run skips
    everything. A key not of the upload shape (`uploads/<12 hex>/<name>.<ext>`) is `left`,
-   named on its own line, not failed: on a site moved from Tina those are its old
-   originals, which the conversion copied to upload-shaped keys (caracms-tina skill). Check
+   named on its own line, not failed: on a site moved from a Tina template site's bucket
+   those are its old originals, which the conversion copied to upload-shaped keys
+   (caracms-tina skill). Check
    no content still names one (`rg '"uploads/[^"]*"' content/` shows only upload-shaped
    keys). It stops at the storage limit with the cloud's sentence (section 4).
 4. Set `CARACMS_CLOUD_KEY` on the host and **leave the old variables in place** (they're

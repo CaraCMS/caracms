@@ -2236,7 +2236,7 @@ async function main() {
 		return 1;
 	}
 	// The images that aren't in the bucket go into the site's media: its CaraCMS Cloud folder
-	// with the key (unless the config says self-hosted), else its own bucket with S3_*.
+	// with the key (unless the config says standalone), else its own bucket with S3_*.
 	const configFile = path.join(TO, 'caracms.config.ts');
 	const services = existsSync(configFile) ? (/^\s*services:\s*['"]([a-z-]+)['"]/m.exec(readFileSync(configFile, 'utf8'))?.[1] ?? null) : null;
 	const cloud = tools.readCloudEnv(process.env, TO, services);

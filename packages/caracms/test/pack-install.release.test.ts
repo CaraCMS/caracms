@@ -194,7 +194,7 @@ for (const pm of ['pnpm', 'npm'] as const) {
 			sh('git', ['init', '-q']);
 			sh('git', ['add', '-A']);
 			sh('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-qm', 'a plain Astro site']);
-			const bin = pm === 'pnpm' ? ['pnpm', ['exec', 'caracms', 'init', '--write', '--self-hosted']] : ['npx', ['--no-install', 'caracms', 'init', '--write', '--self-hosted']];
+			const bin = pm === 'pnpm' ? ['pnpm', ['exec', 'caracms', 'init', '--write', '--standalone']] : ['npx', ['--no-install', 'caracms', 'init', '--write', '--standalone']];
 			const out = sh(bin[0] as string, bin[1] as string[]);
 			assert.match(out, /caracms init: done/);
 			// The skills, copied in as real files (bin/skills.mjs).

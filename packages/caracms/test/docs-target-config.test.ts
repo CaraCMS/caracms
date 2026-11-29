@@ -23,7 +23,7 @@ test("the docs target's astro.config has every line init writes on the Starlight
 		git('add', '--all');
 		git('commit', '--quiet', '--message', 'the Starlight template');
 
-		const { changes } = await plan(root, { mode: 'self-hosted' });
+		const { changes } = await plan(root, { mode: 'standalone' });
 		const edit = changes.find((c: { file: string }) => c.file === 'astro.config.mjs') as { before: string; after: string } | undefined;
 		assert.ok(edit, 'init edits the Starlight template\'s astro.config.mjs');
 		const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);

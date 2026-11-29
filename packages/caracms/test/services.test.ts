@@ -63,9 +63,11 @@ beforeEach(() => {
 });
 
 describe('the config field (Decision 1)', () => {
-	test("'cloud', 'self-hosted' or unset; anything else is the config's error", () => {
+	test("'cloud', 'standalone' or unset; anything else is the config's error", () => {
 		assert.equal(resolveSite(variant({ services: 'cloud' }), siteRoot).services, 'cloud');
-		assert.equal(resolveSite(variant({ services: 'self-hosted' }), siteRoot).services, 'self-hosted');
+		assert.equal(resolveSite(variant({ services: 'standalone' }), siteRoot).services, 'standalone');
+		// The mode's earlier name, in a config written before it was called standalone: read as standalone.
+		assert.equal(resolveSite(variant({ services: 'self-hosted' }), siteRoot).services, 'standalone');
 		assert.equal(resolveSite(variant({}), siteRoot).services, null);
 		assert.throws(() => resolveSite(variant({ services: 'hosted' as never }), siteRoot), (e: Error) => e instanceof CaracmsConfigError && /services must be 'cloud'/.test(e.message));
 	});
@@ -93,13 +95,13 @@ describe('servicesEnv: the other mode is ignored, named once per process (Decisi
 		);
 	});
 
-	test('self-hosted: only the key is removed and named', () => {
+	test('standalone: only the key is removed and named', () => {
 		const lines: string[] = [];
-		const env = servicesEnv(BOTH, 'self-hosted', (l) => lines.push(l));
+		const env = servicesEnv(BOTH, 'standalone', (l) => lines.push(l));
 		assert.equal(env.CARACMS_CLOUD_KEY, undefined);
 		assert.equal(env.S3_BUCKET, 'own-media');
-		assert.deepEqual(lines, [`[caracms] ${ignoredMessage(['CARACMS_CLOUD_KEY'], 'self-hosted')}`]);
-		assert.match(lines[0]!, /CARACMS_CLOUD_KEY is set, but this site is self-hosted \(caracms\.config\.ts\): it's ignored/);
+		assert.deepEqual(lines, [`[caracms] ${ignoredMessage(['CARACMS_CLOUD_KEY'], 'standalone')}`]);
+		assert.match(lines[0]!, /CARACMS_CLOUD_KEY is set, but this site is standalone \(caracms\.config\.ts\): it's ignored/);
 	});
 
 	test('unset: the environment as it is, nothing named', () => {
@@ -158,8 +160,8 @@ describe("check 1: 'cloud' with the key and every replaced variable", () => {
 	});
 });
 
-describe("check 2: 'self-hosted' with the key", () => {
-	test('every reader is self-hosted; the cloud is never fetched', async () => {
+describe("check 2: 'standalone' with the key", () => {
+	test('every reader is standalone; the cloud is never fetched', async () => {
 		const lines: string[] = [];
 		const warn = console.warn;
 		console.warn = (line: string) => lines.push(line);
@@ -167,33 +169,33 @@ describe("check 2: 'self-hosted' with the key", () => {
 		const realFetch = globalThis.fetch;
 		globalThis.fetch = cloudFetch(seen);
 		try {
-			const m = readMode({ ...BOTH, CARACMS_GITHUB_TOKEN: '', GITHUB_APP_ID: '' }, true, { site: 'https://example.com', services: 'self-hosted' });
+			const m = readMode({ ...BOTH, CARACMS_GITHUB_TOKEN: '', GITHUB_APP_ID: '' }, true, { site: 'https://example.com', services: 'standalone' });
 			// The App's id is gone here, so the token is the credential.
-			const withToken = readMode({ ...BOTH, GITHUB_APP_ID: '' }, true, { site: 'https://example.com', services: 'self-hosted' });
+			const withToken = readMode({ ...BOTH, GITHUB_APP_ID: '' }, true, { site: 'https://example.com', services: 'standalone' });
 			assert.equal(m.kind, 'unconfigured');
 			assert.equal(withToken.kind, 'live');
 			if (withToken.kind === 'live') assert.deepEqual(withToken.settings.github, { kind: 'token', token: 'github_pat_own', owner: 'own', repo: 'site' });
-			const media = readMediaConfig(BOTH, true, 'self-hosted');
+			const media = readMediaConfig(BOTH, true, 'standalone');
 			assert.equal(media.kind, 'ready');
 			if (media.kind === 'ready') assert.equal(media.settings.origin, 'https://img.own.test');
-			assert.equal(readImagesConfig(BOTH, true, 'self-hosted').kind, 's3');
-			assert.equal(readMuxConfig(BOTH, true, 'self-hosted').kind, 'mux');
-			assert.equal(readSubmissionsConfig('/site', BOTH, true, 'self-hosted').kind, 'bucket');
-			assert.equal(cloudForms(BOTH, 'self-hosted'), null);
-			assert.equal(cloudMedia(BOTH, 'self-hosted'), null);
-			await cloudSettingsForBuild(BOTH, 'self-hosted');
+			assert.equal(readImagesConfig(BOTH, true, 'standalone').kind, 's3');
+			assert.equal(readMuxConfig(BOTH, true, 'standalone').kind, 'mux');
+			assert.equal(readSubmissionsConfig('/site', BOTH, true, 'standalone').kind, 'bucket');
+			assert.equal(cloudForms(BOTH, 'standalone'), null);
+			assert.equal(cloudMedia(BOTH, 'standalone'), null);
+			await cloudSettingsForBuild(BOTH, 'standalone');
 		} finally {
 			console.warn = warn;
 			globalThis.fetch = realFetch;
 		}
 		assert.deepEqual(seen, []);
 		assert.equal(lines.length, 1);
-		assert.match(lines[0]!, /CARACMS_CLOUD_KEY is set, but this site is self-hosted/);
+		assert.match(lines[0]!, /CARACMS_CLOUD_KEY is set, but this site is standalone/);
 	});
 });
 
 describe('check 3: no field behaves as before', () => {
-	test('the key with S3_BUCKET or GITHUB_REPO is refused with the old sentences; the key alone is cloud; neither is self-hosted', () => {
+	test('the key with S3_BUCKET or GITHUB_REPO is refused with the old sentences; the key alone is cloud; neither is standalone', () => {
 		const lines: string[] = [];
 		const warn = console.warn;
 		console.warn = (line: string) => lines.push(line);
@@ -219,7 +221,7 @@ describe('check 3: no field behaves as before', () => {
 describe("check 4: 'cloud' without the key (Decision 4)", () => {
 	const noKey = { ...OWN, ...SERVER };
 
-	test('the build fails with the sentence, even with every self-hosted variable set', async () => {
+	test('the build fails with the sentence, even with every standalone variable set', async () => {
 		await assert.rejects(cloudSettingsForBuild(noKey, 'cloud'), { message: `caracms: ${CLOUD_KEY_MISSING_PROBLEM}` });
 	});
 
@@ -322,7 +324,7 @@ describe("check 4, the running server: /admin answers 503 with the sentence; the
 		return { passed, res: res as Response };
 	};
 
-	test("with every self-hosted variable set and no key: /admin and /_caracms/ answer 503 with Decision 4's sentence, '/' is served", async () => {
+	test("with every standalone variable set and no key: /admin and /_caracms/ answer 503 with Decision 4's sentence, '/' is served", async () => {
 		try {
 			for (const name of Object.keys(process.env)) if (/^(GITHUB_|CARACMS_|S3_|IMGPROXY_|MUX_|SUBMISSIONS_|RESEND_|FORMS_)/.test(name)) delete process.env[name];
 			Object.assign(process.env, OWN, SERVER);

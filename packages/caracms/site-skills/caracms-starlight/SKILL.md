@@ -119,8 +119,8 @@ does, in order. Commands run from the site's root (`pnpm caracms …`, or `npx c
    `init` ends by pointing at the caracms-adopt skill. Ignore that on a Starlight site:
    there are no existing pages to bring in, so go straight to step 3.
 
-   `--cloud` is the example; `--self-hosted` is the other mode. **Keep the `services`
-   value `init` wrote** in step 4's config. A self-hosted site needs no key for dev or
+   `--cloud` is the example; `--standalone` is the other mode. **Keep the `services`
+   value `init` wrote** in step 4's config. A standalone site needs no key for dev or
    build; its built server's `/admin` answers 503 until its env is set, which is expected.
 
    `init` adds the Node adapter, turns off the dev toolbar, and puts `caracms(site)`
@@ -268,7 +268,7 @@ does, in order. Commands run from the site's root (`pnpm caracms …`, or `npx c
    On Astro 7, `pnpm dev` runs in the background: stop it with `pnpm astro dev stop`.
    The build's `Some chunks are larger than 500 kB` warning is accepted too, along with the
    step 1 ones.
-   A cloud site's build needs `CARACMS_CLOUD_KEY` (the traps); a self-hosted one doesn't.
+   A cloud site's build needs `CARACMS_CLOUD_KEY` (the traps); a standalone one doesn't.
 
 ## 2. The page component
 
@@ -485,7 +485,7 @@ astro.config's), so the pointer is misleading here; it isn't a bug in the site.
 - **A cloud site's `pnpm build` refuses without `CARACMS_CLOUD_KEY`**: the build fetches
   the site's settings from the cloud. `pnpm dev` works without one. For local builds put a
   laptop key in `.env` (README → *Hosting → CaraCMS Cloud → Working locally*). Never
-  print or commit it. A `services: 'self-hosted'` site has no such trap: dev and build
+  print or commit it. A `services: 'standalone'` site has no such trap: dev and build
   need no key, and a built server's `/admin` answers 503 without its env.
 - **`caracms start` on a laptop needs `CARACMS_CLIENT_IP_HEADER=socket`**; with no host
   detected it refuses to start:

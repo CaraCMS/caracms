@@ -537,22 +537,22 @@ export const CLOUD_KEY_MISSING = "This site runs on CaraCMS Cloud (caracms.confi
  * site's own media variables also set (the running site's "not both", src/media.ts).
  * With the config's `services` (caracms-cloud M5 Decision 2) the other mode's variables are
  * ignored instead, each named once in `ignored`: on `'cloud'` `own` is always empty, on
- * `'self-hosted'` the key is never read and this is null.
+ * `'standalone'` the key is never read and this is null.
  */
 export function readCloudEnv(env, cwd, services = null) {
 	const get = envReader(env, cwd);
-	const key = services === 'self-hosted' ? '' : get('CARACMS_CLOUD_KEY').trim();
+	const key = services === 'standalone' ? '' : get('CARACMS_CLOUD_KEY').trim();
 	if (!key) return null;
 	const url = (get('CARACMS_CLOUD_URL').trim() || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
 	if (services === 'cloud') return { key, url, own: [], ignored: REPLACED_NAMES.filter((name) => get(name)) };
 	return { key, url, own: OWN_MEDIA_NAMES.filter((name) => get(name)), ignored: [] };
 }
 
-/** The line naming what a cloud or self-hosted site ignores: src/live/services.ts `ignoredMessage` without a group, word for word (a test keeps the two equal; this file can't import the TypeScript). */
+/** The line naming what a cloud or standalone site ignores: src/live/services.ts `ignoredMessage` without a group, word for word (a test keeps the two equal; this file can't import the TypeScript). */
 export function ignoredLine(names, services) {
 	const one = names.length === 1;
-	const where = services === 'self-hosted' ? 'this site is self-hosted' : 'this site runs on CaraCMS Cloud';
-	const tail = services === 'self-hosted' ? `Remove ${one ? 'it' : 'them'}, or run \`caracms init --cloud\` to move the site to CaraCMS Cloud.` : `Remove ${one ? 'it' : 'them'} once the move is done.`;
+	const where = services === 'standalone' ? 'this site is standalone' : 'this site runs on CaraCMS Cloud';
+	const tail = services === 'standalone' ? `Remove ${one ? 'it' : 'them'}, or run \`caracms init --cloud\` to move the site to CaraCMS Cloud.` : `Remove ${one ? 'it' : 'them'} once the move is done.`;
 	return `${listed(names)} ${one ? 'is' : 'are'} set, but ${where} (caracms.config.ts): ${one ? "it's" : "they're"} ignored. ${tail}`;
 }
 
@@ -776,7 +776,7 @@ export async function run(argv, io = {}) {
 		say(CLOUD_KEY_MISSING);
 		return 1;
 	}
-	if (services === 'self-hosted' && envReader(env, cwd)('CARACMS_CLOUD_KEY').trim()) say(ignoredLine(['CARACMS_CLOUD_KEY'], services));
+	if (services === 'standalone' && envReader(env, cwd)('CARACMS_CLOUD_KEY').trim()) say(ignoredLine(['CARACMS_CLOUD_KEY'], services));
 	if (cloud?.ignored.length) say(ignoredLine(cloud.ignored, services));
 	if (cloud && cloud.own.length > 0) {
 		say(bothMessage(cloud.own));

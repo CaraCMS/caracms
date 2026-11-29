@@ -19,6 +19,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { withServices } from '../bin/init.mjs';
 import { makeCliSite, type CliSite } from './helpers/cli-site.ts';
+import { png, writeStarter } from './helpers/tina-starter.ts';
 
 const script = fileURLToPath(new URL('../site-skills/caracms-tina/tina-to-caracms.mjs', import.meta.url));
 
@@ -257,5 +258,53 @@ describe('the reference script, holding comes only from the adapt table (collect
 		site.write('caracms.config.ts', `${cloud}// the site's own now\n`);
 		const refused = run(script, '--scaffold-config');
 		assert.equal(refused.code, 1, 'any other config is still refused without --force');
+	});
+});
+
+describe('the reference script on a Tina starter: Markdown, MDX, rich bodies, images in public/', () => {
+	let site: CliSite;
+	let tina: string;
+	const run = (...args: string[]) => {
+		const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1' };
+		// No bucket and no cloud: nothing in this test may reach either.
+		for (const k of Object.keys(env)) if (k.startsWith('S3_') || k.startsWith('CARACMS_CLOUD')) delete env[k];
+		const r = spawnSync(process.execPath, [script, '--from', tina, '--to', '.', ...args], { cwd: site.root, encoding: 'utf8', env });
+		return { code: r.status, out: r.stdout + r.stderr };
+	};
+
+	before(() => {
+		site = makeCliSite('m9-tina-starter');
+		tina = mkdtempSync(join(tmpdir(), 'tina-starter-checkout-'));
+		writeStarter(tina);
+		for (const name of ['Hero', 'Content', 'Text', 'Image', 'Code', 'Quote', 'Table', 'BlockQuote', 'Callout']) site.write(`src/blocks/${name}.astro`, '---\n---\n<div />\n');
+		for (const name of ['Authors', 'Notes', 'Page']) site.write(`src/components/caracms/${name}.astro`, '---\n---\n<div />\n');
+	});
+	after(() => {
+		site.cleanup();
+		rmSync(tina, { recursive: true, force: true });
+	});
+
+	test('a first run keys the images by their bytes, writes the map, says they are not uploaded yet, and the site validates clean', () => {
+		const scaffold = run('--scaffold-config', '--force');
+		assert.equal(scaffold.code, 0, scaffold.out);
+		assert.match(scaffold.out, /Images not in the bucket: 3 from the Tina checkout's files and 0 from other sites, by their bytes' keys \(3 new in scripts\/tina-media-keys\.json, 0 changed in Tina\); not uploaded yet/);
+		assert.match(scaffold.out, /Bodies as blocks: posts \(its _body holds <BlockQuote>, <Callout>, code, image, quote, table: a section builder with the blocks text, image, code, quote, table, block-quote, callout\)/);
+		assert.match(scaffold.out, /content\/posts\/first-post\.mdx › _body, line 36: an MDX component <Chart> that Tina's schema doesn't declare for this body, left out/);
+		const map = JSON.parse(site.read('scripts/tina-media-keys.json')) as Record<string, { key: string; w: number; h: number }>;
+		assert.deepEqual(Object.keys(map), ['./public/uploads/avatar.png', './public/uploads/hero.png', './public/uploads/wall.png']);
+		assert.deepEqual(map['./public/uploads/hero.png'], { key: `uploads/${createHash('sha256').update(png(1600, 900, 1)).digest('hex').slice(0, 12)}/hero.png`, w: 1600, h: 900 });
+		const schemas = site.run('schemas');
+		assert.equal(schemas.code, 0, schemas.stdout + schemas.stderr);
+		const v = site.run('validate', '--json');
+		assert.equal(v.code, 0, v.stdout + v.stderr);
+		const report = JSON.parse(v.stdout) as { errors: unknown[]; warnings: unknown[] };
+		assert.deepEqual([report.errors, report.warnings], [[], []], JSON.stringify(report, null, 2));
+	});
+
+	test('a second run on the same checkout is byte-identical, inside content/ and out', () => {
+		const before2 = tree(site.root);
+		const again = run();
+		assert.equal(again.code, 0, again.out);
+		assert.deepEqual([...tree(site.root)], [...before2]);
 	});
 });

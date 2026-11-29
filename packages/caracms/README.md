@@ -582,8 +582,10 @@ cloud (so it can be stopped and run again), carries over each file's size, name 
 uploader, and never changes the source bucket. It prints `{ copied, skipped, left, failed }`
 and exits 0 when nothing failed. A key not of the upload shape (`uploads/<12 hex>/<name>.<ext>`)
 is left, not failed, each named on its own line: the cloud takes only that shape. On a site
-moved from Tina those are its old originals, which the conversion script copied to
-upload-shaped keys (the caracms-tina skill), so push sends the copies and leaves the rest.
+moved from a self-hosted Tina template site those are its old originals, which the
+conversion script copied to upload-shaped keys (the caracms-tina skill), so push sends the
+copies and leaves the rest. (A Tina site that kept its images in the repo has no old bucket:
+the conversion script uploads them itself.)
 A site bigger than its storage limit stops at the limit with the cloud's sentence: ask
 CaraCMS to raise it, then run it again.
 

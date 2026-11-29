@@ -84,8 +84,8 @@ function makeSite(name: string, files: Record<string, string>, options: { git?: 
 	return site;
 }
 
-/** init in this process. `mode`: the flag (self-hosted by default: what init did before caracms-cloud M5); `ask`: the terminal's answer, or none. */
-async function init(site: Site, write = false, railway = false, { mode = 'self-hosted', ask = null, env = {}, fetch: fetchImpl, pnpmVersion = () => '12.11.2' }: { mode?: 'cloud' | 'self-hosted' | 'both' | null; ask?: (() => Promise<string | null>) | null; env?: Record<string, string>; fetch?: typeof fetch; pnpmVersion?: () => string | null } = {}) {
+/** init in this process. `mode`: the flag (standalone by default: what init did before caracms-cloud M5); `ask`: the terminal's answer, or none. */
+async function init(site: Site, write = false, railway = false, { mode = 'standalone', ask = null, env = {}, fetch: fetchImpl, pnpmVersion = () => '12.11.2' }: { mode?: 'cloud' | 'standalone' | 'both' | null; ask?: (() => Promise<string | null>) | null; env?: Record<string, string>; fetch?: typeof fetch; pnpmVersion?: () => string | null } = {}) {
 	let out = '';
 	let err = '';
 	const code = await run({
@@ -93,7 +93,7 @@ async function init(site: Site, write = false, railway = false, { mode = 'self-h
 		write,
 		railway,
 		cloud: mode === 'cloud' || mode === 'both',
-		selfHosted: mode === 'self-hosted' || mode === 'both',
+		standalone: mode === 'standalone' || mode === 'both',
 		ask,
 		env,
 		pnpmVersion,
@@ -223,7 +223,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 	});
 
 	test('--write makes exactly the change the dry run showed (Acceptance 5)', async () => {
-		planned = await plan(site.root, { railway: true, mode: 'self-hosted' });
+		planned = await plan(site.root, { railway: true, mode: 'standalone' });
 		const written = await init(site, true, true);
 		assert.equal(written.code, 0, written.err);
 		assert.ok(!written.out.includes(hostVariablesText()));
@@ -272,7 +272,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		site.commit('caracms init');
 		const again = await init(site);
 		assert.equal(again.code, 0);
-		assert.equal(again.out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['self-hosted']}\n`);
+		assert.equal(again.out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['standalone']}\n`);
 		const write = await init(site, true);
 		assert.equal(write.out, again.out);
 		assert.equal(site.status(), '');
@@ -297,7 +297,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		rmSync(join(site.root, `.claude/skills/${first}`), { recursive: true });
 		site.commit('older install');
 		assert.match(skillsWarning(site.root) ?? '', /^\.claude\/skills is behind the skills of the installed caracms \(\d+\.\d+\.\d+\): run `npx caracms init --write`/);
-		const p = await plan(site.root, { mode: 'self-hosted' });
+		const p = await plan(site.root, { mode: 'standalone' });
 		const firstFiles = readdirSync(join(packageRoot, 'site-skills', first)).sort();
 		assert.deepEqual(
 			p.changes.map((c) => `${c.kind} ${c.file}`),
@@ -320,7 +320,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		assert.match(site.read('AGENTS.md'), /Run `caracms validate`/);
 		assert.equal(JSON.parse(site.read('content/pages/careers.json')).$schema, '../../schemas/pages.schema.json');
 		site.commit('re-init');
-		assert.equal((await init(site)).out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['self-hosted']}\n`);
+		assert.equal((await init(site)).out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['standalone']}\n`);
 	});
 
 	test("a skill file edited here is left alone, with a note; init refreshes it once it's deleted", async () => {
@@ -349,7 +349,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		symlinkSync('../../node_modules/.pnpm/caracms@0.8.3/node_modules/caracms/skills/caracms-adopt', join(site.root, '.claude/skills/pnpm-caracms-caracms-adopt'));
 		site.commit('as 0.8 left it');
 		assert.match(skillsWarning(site.root) ?? '', /^\.claude\/skills links caracms's skills from node_modules, and caracms \d+\.\d+\.\d+ copies them in instead/);
-		const p = await plan(site.root, { mode: 'self-hosted' });
+		const p = await plan(site.root, { mode: 'standalone' });
 		assert.deepEqual(p.changes.filter((c) => c.kind === 'unlink').map((c) => c.file), [...skillNames().map((n) => `.claude/skills/${n}`), '.claude/skills/pnpm-caracms-caracms-adopt']);
 		const r = await init(site, true);
 		assert.equal(r.code, 0, r.err);
@@ -373,7 +373,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		site.commit('the port has its own');
 		const r = await init(site, true);
 		assert.equal(r.code, 0, r.err);
-		assert.equal(r.out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['self-hosted']}\n`);
+		assert.equal(r.out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['standalone']}\n`);
 		assert.ok(!site.exists('src/components/caracms/TextBlock.astro'));
 		assert.equal(site.status(), '');
 	});
@@ -387,14 +387,14 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		const workspace = 'minimumReleaseAgeExclude:\n  - caracms@0.8.3\npermissions:\n  caracms:\n    skills: true\n';
 		writeFileSync(join(site.root, 'pnpm-workspace.yaml'), workspace);
 		site.commit('pnpm approve');
-		const p = await plan(site.root, { mode: 'self-hosted' });
+		const p = await plan(site.root, { mode: 'standalone' });
 		assert.deepEqual(p.changes.map((c) => `${c.kind} ${c.file}`), ['edit pnpm-workspace.yaml']);
 		const r = await init(site, true);
 		assert.equal(r.code, 0, r.err);
 		assert.match(r.out, /pnpm-workspace\.yaml approved caracms's agent skills .* pnpm won't ask about caracms again\./);
 		assert.equal(site.read('pnpm-workspace.yaml'), `minimumReleaseAgeExclude:\n  - caracms@0.8.3\n  ${RELEASE_AGE_COMMENT}\n  - caracms\n\n${ALLOW_BUILDS_COMMENT}\nallowBuilds:\n  esbuild: true\n`);
 		site.commit('re-init');
-		assert.equal((await init(site)).out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['self-hosted']}\n`);
+		assert.equal((await init(site)).out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['standalone']}\n`);
 	});
 
 	test('--write refuses with uncommitted changes to tracked files, the dry run doesn\'t, and untracked files never count (Acceptance 6)', async () => {
@@ -507,7 +507,7 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 			'astro.config.mjs': NODE_CONFIG,
 		});
 		assert.equal(execFileSync('git', ['ls-files', 'tina'], { cwd: site.root, encoding: 'utf8' }), '', 'nothing under tina/ is tracked');
-		const p = await plan(site.root, { mode: 'self-hosted' });
+		const p = await plan(site.root, { mode: 'standalone' });
 		assert.deepEqual(p.problems, []);
 		assert.ok(p.notes.includes('tina/__generated__/ is left over from Tina (nothing under tina/ is tracked): delete it.'), p.notes.join('\n'));
 		// With tinacms still in the dependencies, it's a Tina site by that alone.
@@ -604,8 +604,10 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 	test('bad usage exits 2; a refusal exits 1, from the command', () => {
 		const site = makeSite('cli', { 'package.json': pkg(), 'src/pages/robots.txt.ts': '' });
 		assert.equal(cli(site, 'init', '--yes').status, 2);
-		const r = cli(site, 'init', '--self-hosted');
+		const r = cli(site, 'init', '--standalone');
 		assert.equal(r.status, 1);
+		// The flag's earlier name is still a flag, not bad usage.
+		assert.equal(cli(site, 'init', '--self-hosted').status, 1);
 		assert.match(r.stderr, /^caracms init: one thing is in the way, so nothing was planned:\n {2}- src\/pages\/robots\.txt\.ts/);
 	});
 });
@@ -664,13 +666,13 @@ describe('existing files init can\'t edit safely (Decision 8), and Railway (Deci
 		assert.equal(r.code, 0, r.err);
 		assert.equal(site.read('CLAUDE.md'), text);
 		assert.ok(r.out.includes(`CLAUDE.md has a ${MARK_START} line with no ${MARK_END} after it, so init can't tell where its block ends and leaves the file alone.`), r.out);
-		assert.ok(r.out.includes(claudeBlock(skillNames(), 'self-hosted').split('\n').map((l) => `    ${l}`).join('\n')), r.out);
+		assert.ok(r.out.includes(claudeBlock(skillNames(), 'standalone').split('\n').map((l) => `    ${l}`).join('\n')), r.out);
 	});
 
 	test('a command that fails names itself, not `caracms start`', () => {
 		// .claude is a file, so linking the skills under it fails part-way through --write.
 		const site = makeSite('fatal', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n`, '.claude': 'not a folder\n' });
-		const r = cli(site, 'init', '--write', '--self-hosted');
+		const r = cli(site, 'init', '--write', '--standalone');
 		assert.equal(r.status, 1);
 		assert.match(r.stderr, /^caracms init: /);
 		assert.doesNotMatch(r.stderr, /caracms start/);
@@ -679,7 +681,7 @@ describe('existing files init can\'t edit safely (Decision 8), and Railway (Deci
 	test('a site with no CLAUDE.md gets one, with just the block', async () => {
 		const site = makeSite('claude', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n` });
 		assert.equal((await init(site, true)).code, 0);
-		assert.equal(site.read('CLAUDE.md'), `${claudeBlock(skillNames(), 'self-hosted')}\n`);
+		assert.equal(site.read('CLAUDE.md'), `${claudeBlock(skillNames(), 'standalone')}\n`);
 		assert.ok(site.read('CLAUDE.md').endsWith(`${MARK_END}\n`));
 	});
 });
@@ -695,7 +697,7 @@ describe('without --railway: no host file, and the variables any host needs (run
 		assert.ok(!dry.out.includes('.railway/railway.ts'), dry.out.slice(0, 1500));
 		assert.doesNotMatch(dry.out, /"railway":/);
 		assert.ok(dry.out.includes(`\n\n${hostVariablesText()}\n`), 'the table, as its own block');
-		const p = await plan(site.root, { mode: 'self-hosted' });
+		const p = await plan(site.root, { mode: 'standalone' });
 		assert.ok(!p.changes.some((c) => c.file.startsWith('.railway')));
 	});
 
@@ -713,7 +715,7 @@ describe('without --railway: no host file, and the variables any host needs (run
 	test('run again, it has nothing to do, and still prints the list', async () => {
 		site.commit('caracms init');
 		const again = await init(site);
-		assert.equal(again.out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['self-hosted']}\n\n${hostVariablesText()}\n`);
+		assert.equal(again.out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['standalone']}\n\n${hostVariablesText()}\n`);
 		assert.ok(!site.exists('.railway'));
 	});
 
@@ -767,13 +769,13 @@ describe('where the site runs: the services field, the move and the key (caracms
 	const never = async (): Promise<string | null> => {
 		throw new Error('asked, but it should not have');
 	};
-	/** A set-up, self-hosted site from before M5: init's Railway file, media variables in .env, no field. */
+	/** A set-up, standalone site from before M5: init's Railway file, media variables in .env, no field. */
 	async function preM5Site(name: string) {
 		const site = makeSite(name, STATIC_SITE);
 		assert.equal((await init(site, true, true)).code, 0);
 		const config = site.read('caracms.config.ts');
-		assert.match(config, /\n\tservices: 'self-hosted',\n/);
-		writeFileSync(join(site.root, 'caracms.config.ts'), config.replace("\n\tservices: 'self-hosted',", ''));
+		assert.match(config, /\n\tservices: 'standalone',\n/);
+		writeFileSync(join(site.root, 'caracms.config.ts'), config.replace("\n\tservices: 'standalone',", ''));
 		writeFileSync(join(site.root, '.env'), `S3_BUCKET=old-media\nS3_ENDPOINT=https://t3.storageapi.dev\nIMGPROXY_KEY=${'aa'.repeat(32)}\nCARACMS_MEDIA_URL=https://img.old.test\nMUX_TOKEN_ID=mux\n`);
 		writeFileSync(join(site.root, '.gitignore'), `${site.read('.gitignore')}.env\n`);
 		site.commit('caracms, before M5');
@@ -787,7 +789,7 @@ describe('where the site runs: the services field, the move and the key (caracms
 			const r = await init(site, write, false, { mode: null });
 			assert.equal(r.code, 1);
 			assert.match(r.err, /--cloud/);
-			assert.match(r.err, /--self-hosted/);
+			assert.match(r.err, /--standalone/);
 			assert.equal(r.out, '');
 			assert.deepEqual(site.snapshot(), before);
 		}
@@ -806,13 +808,13 @@ describe('where the site runs: the services field, the move and the key (caracms
 	test('check 7: with a terminal it asks, and writes the answer; both flags are a problem', async () => {
 		const site = makeSite('asked', STATIC_SITE);
 		let asked = 0;
-		const r = await init(site, true, false, { mode: null, ask: async () => (asked++, 'self-hosted') });
+		const r = await init(site, true, false, { mode: null, ask: async () => (asked++, 'standalone') });
 		assert.equal(r.code, 0, r.err);
 		assert.equal(asked, 1);
-		assert.match(site.read('caracms.config.ts'), /export default defineSite\(\{\n\tservices: 'self-hosted',\n\tcollections: \{/);
+		assert.match(site.read('caracms.config.ts'), /export default defineSite\(\{\n\tservices: 'standalone',\n\tcollections: \{/);
 		const both = await init(site, false, false, { mode: 'both' });
 		assert.equal(both.code, 1);
-		assert.match(both.err, /`--cloud` and `--self-hosted` are the two places a site runs: give one of them\./);
+		assert.match(both.err, /`--cloud` and `--standalone` are the two places a site runs: give one of them\./);
 	});
 
 	test('check 8: run again on a site with the field, it asks nothing and keeps it; the block says the same', async () => {
@@ -827,7 +829,7 @@ describe('where the site runs: the services field, the move and the key (caracms
 		assert.ok(r.out.startsWith(`caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES.cloud}\n`), r.out);
 	});
 
-	test("check 9: --cloud on a self-hosted site writes the field, leaves railway.ts alone and prints the move list in order", async () => {
+	test("check 9: --cloud on a standalone site writes the field, leaves railway.ts alone and prints the move list in order", async () => {
 		const site = await preM5Site('move');
 		const railway = site.read('.railway/railway.ts');
 		const before = site.snapshot();
@@ -876,7 +878,7 @@ describe('where the site runs: the services field, the move and the key (caracms
 
 	test('withServices: inserted first, an existing string replaced, inline literals, and a property set from elsewhere refused', () => {
 		assert.equal(withServices("export default defineSite({\n  page: 'x',\n});\n", 'cloud').text, "export default defineSite({\n  services: 'cloud',\n  page: 'x',\n});\n");
-		assert.equal(withServices("defineSite({\n\tpage: 'x',\n\tservices: 'self-hosted',\n})", 'cloud').text, "defineSite({\n\tpage: 'x',\n\tservices: 'cloud',\n})");
+		assert.equal(withServices("defineSite({\n\tpage: 'x',\n\tservices: 'standalone',\n})", 'cloud').text, "defineSite({\n\tpage: 'x',\n\tservices: 'cloud',\n})");
 		assert.equal(withServices("defineSite({ page: 'x' })", 'cloud').text, "defineSite({ services: 'cloud', page: 'x' })");
 		// A nested `services` (in a block's fields) isn't the site's.
 		assert.equal(withServices("defineSite({\n\tblocks: { a: { services: 'x' } },\n})", 'cloud').text, "defineSite({\n\tservices: 'cloud',\n\tblocks: { a: { services: 'x' } },\n})");
@@ -896,13 +898,13 @@ describe('where the site runs: the services field, the move and the key (caracms
 		assert.doesNotMatch(r.out, /The move to CaraCMS Cloud/, 'a fresh site has nothing to move');
 	});
 
-	test('check 12: --self-hosted on a cloud site writes the field and prints the way back', async () => {
+	test('check 12: --standalone on a cloud site writes the field and prints the way back', async () => {
 		const site = makeSite('back', STATIC_SITE);
 		assert.equal((await init(site, true, false, { mode: 'cloud' })).code, 0);
 		site.commit('on the cloud');
-		const r = await init(site, true, false, { mode: 'self-hosted' });
+		const r = await init(site, true, false, { mode: 'standalone' });
 		assert.equal(r.code, 0, r.err);
-		assert.match(site.read('caracms.config.ts'), /\tservices: 'self-hosted',\n/);
+		assert.match(site.read('caracms.config.ts'), /\tservices: 'standalone',\n/);
 		assert.ok(r.out.includes(WAY_BACK));
 		assert.match(WAY_BACK, /Hosting section/);
 		assert.match(WAY_BACK, /bucket/);
@@ -936,9 +938,9 @@ describe('where the site runs: the services field, the move and the key (caracms
 		const fromFile = await init(site, false, false, { mode: 'cloud', env: {}, fetch: answer(200, { site: { name: 'U' }, team: { name: 'T' }, github: { repo: null, installed: null } }) });
 		assert.match(fromFile.out, /CaraCMS Cloud key \(from \.env\):[\s\S]*Repo: none linked yet/);
 		for (const r of [ok, notInstalled, refused, none, fromFile]) assert.ok(!r.out.includes(KEY) && !r.err.includes(KEY));
-		// --self-hosted never checks a key.
+		// --standalone never checks a key.
 		seen.length = 0;
-		await init(site, false, false, { mode: 'self-hosted', env: { CARACMS_CLOUD_KEY: KEY }, fetch: answer(200, {}) });
+		await init(site, false, false, { mode: 'standalone', env: { CARACMS_CLOUD_KEY: KEY }, fetch: answer(200, {}) });
 		assert.deepEqual(seen, []);
 	});
 
@@ -959,7 +961,7 @@ describe('where the site runs: the services field, the move and the key (caracms
 		await seen('dry-asked', (site) => init(site, false, false, { mode: null, ask: async () => 'cloud' }));
 		await seen('dry-again', (site) => init(site, false, false, { mode: null, ask: never }), cloudSite);
 		await seen('dry-railway', (site) => init(site, false, true, { mode: 'cloud' }));
-		await seen('dry-back', (site) => init(site, false, false, { mode: 'self-hosted' }), cloudSite);
+		await seen('dry-back', (site) => init(site, false, false, { mode: 'standalone' }), cloudSite);
 		await seen('dry-key', (site) => init(site, false, false, { mode: 'cloud', env: { CARACMS_CLOUD_KEY: KEY2 }, fetch: (async () => Response.json({ site: { name: 'U' }, team: { name: 'T' }, github: { repo: 'a/b', installed: true } })) as typeof fetch }));
 		const move = await preM5Site('dry-move');
 		const before = move.snapshot();
@@ -973,7 +975,7 @@ describe('where the site runs: the services field, the move and the key (caracms
 		const site = makeSite('hosting', STATIC_SITE);
 		assert.equal((await init(site, true, false, { mode: 'cloud' })).code, 0);
 		assertCopied(site, 'caracms-hosting');
-		assert.match(site.read('CLAUDE.md'), /- `caracms-hosting`: where the site runs, CaraCMS Cloud or self-hosted/);
+		assert.match(site.read('CLAUDE.md'), /- `caracms-hosting`: where the site runs, CaraCMS Cloud or standalone/);
 	});
 
 	test('on the cloud, the host variables table has the key and none of what it replaces', () => {
@@ -981,7 +983,7 @@ describe('where the site runs: the services field, the move and the key (caracms
 		assert.match(text, /CARACMS_CLOUD_KEY/);
 		for (const name of REPLACED_NAMES) assert.doesNotMatch(text, new RegExp(`^  ${name} `, 'm'), name);
 		assert.doesNotMatch(text, /^  GITHUB_WEBHOOK_SECRET /m, 'the cloud has no webhook');
-		assert.match(hostVariablesText(), /^  GITHUB_WEBHOOK_SECRET /m, 'self-hosted keeps it');
+		assert.match(hostVariablesText(), /^  GITHUB_WEBHOOK_SECRET /m, 'standalone keeps it');
 	});
 });
 
@@ -1033,7 +1035,7 @@ describe("init's pnpm settings (starlight-target Decision 6, acceptance 9)", () 
 
 	test('the version comes from npm_config_user_agent when init runs under pnpm', async () => {
 		const site = makeSite('pnpm-agent', withoutPackageManager(STATIC_SITE));
-		const p = await plan(site.root, { mode: 'self-hosted', pnpmVersion: () => pnpmVersionOf({ npm_config_user_agent: 'pnpm/12.11.2 npm/? node/v24.1.0 darwin arm64' }, () => '1.0.0') });
+		const p = await plan(site.root, { mode: 'standalone', pnpmVersion: () => pnpmVersionOf({ npm_config_user_agent: 'pnpm/12.11.2 npm/? node/v24.1.0 darwin arm64' }, () => '1.0.0') });
 		const pkg = p.changes.find((c) => c.file === 'package.json');
 		assert.equal(JSON.parse(pkg.after).packageManager, 'pnpm@12.11.2');
 		assert.equal(pnpmVersionOf({ npm_config_user_agent: 'npm/11.0.0 node/v24.1.0' }, () => '12.3.1\n'), '12.3.1');
@@ -1079,7 +1081,7 @@ describe("init's pnpm settings (starlight-target Decision 6, acceptance 9)", () 
 		writeFileSync(join(site.root, 'pnpm-workspace.yaml'), workspace);
 		site.commit('the workspace');
 		let asked = false;
-		const p = await plan(site.root, { mode: 'self-hosted', pnpmVersion: () => ((asked = true), '1.0.0') });
+		const p = await plan(site.root, { mode: 'standalone', pnpmVersion: () => ((asked = true), '1.0.0') });
 		assert.ok(!asked, 'the packageManager there is kept, so pnpm is not asked');
 		assert.equal(JSON.parse(p.changes.find((c) => c.file === 'package.json').after).packageManager, 'pnpm@12.11.2');
 		const edits = p.changes.filter((c) => c.file === 'pnpm-workspace.yaml');
@@ -1110,7 +1112,7 @@ describe("init's pnpm settings (starlight-target Decision 6, acceptance 9)", () 
 		assert.ok(p.notes.some((n) => n.startsWith("pnpm-workspace.yaml approved caracms's agent skills")));
 		assert.equal((await init(site, true)).code, 0);
 		site.commit('init');
-		const again = await plan(site.root, { mode: 'self-hosted' });
+		const again = await plan(site.root, { mode: 'standalone' });
 		assert.ok(!again.changes.some((c) => c.file === 'pnpm-workspace.yaml'), 'a second run changes nothing');
 		assert.ok(again.done.includes('pnpm-workspace.yaml (allowBuilds, minimumReleaseAgeExclude)'));
 	});
@@ -1120,7 +1122,7 @@ describe("init's pnpm settings (starlight-target Decision 6, acceptance 9)", () 
 		const workspace = 'minimumReleaseAgeExclude: [astro]\nallowBuilds: {}\n';
 		writeFileSync(join(site.root, 'pnpm-workspace.yaml'), workspace);
 		site.commit('the workspace');
-		const p = await plan(site.root, { mode: 'self-hosted' });
+		const p = await plan(site.root, { mode: 'standalone' });
 		assert.ok(!p.changes.some((c) => c.file === 'pnpm-workspace.yaml'));
 		assert.deepEqual(
 			p.notes.filter((n) => n.startsWith('pnpm-workspace.yaml')),
@@ -1159,7 +1161,7 @@ describe("init's pnpm settings (starlight-target Decision 6, acceptance 9)", () 
 		files['package-lock.json'] = '{ "lockfileVersion": 3 }\n';
 		const site = makeSite('npm-none', files);
 		let asked = false;
-		const p = await plan(site.root, { mode: 'self-hosted', pnpmVersion: () => ((asked = true), '12.0.0') });
+		const p = await plan(site.root, { mode: 'standalone', pnpmVersion: () => ((asked = true), '12.0.0') });
 		assert.ok(!asked);
 		assert.ok(!p.changes.some((c) => c.file === 'pnpm-workspace.yaml'));
 		assert.equal(JSON.parse(p.changes.find((c) => c.file === 'package.json').after).packageManager, undefined);

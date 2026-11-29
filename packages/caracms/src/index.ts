@@ -378,13 +378,13 @@ export function copyMediaEnv(loaded: Record<string, string | undefined>, env: Re
  * `.env.development.local`'s `CARACMS_CLOUD_KEY=` win over `.env`'s real key, copyMediaEnv
  * skips the empty value, and cloudMedia() is null, so `<Media>` renders nothing with no
  * message (found after two sessions on a cloud site's blank images). Null when the config is
- * `'self-hosted'`, the key isn't in the files at all, or `env` has a real one. Names the file
+ * `'standalone'`, the key isn't in the files at all, or `env` has a real one. Names the file
  * the empty value came from when it can: loadEnv's files, read again for the last one that
  * sets the name (most specific wins, as in loadEnv), only if that line's value is empty too
  * (an empty value exported in the shell also reaches `loaded`, through loadEnv's '' prefix).
  */
 export function emptyCloudKeyWarning(loaded: Record<string, string | undefined>, env: Record<string, string | undefined>, services: ResolvedSite['services'], root: string, mode: string): string | null {
-	if (services === 'self-hosted') return null;
+	if (services === 'standalone') return null;
 	const value = loaded.CARACMS_CLOUD_KEY;
 	if (value === undefined || value.trim() !== '' || env.CARACMS_CLOUD_KEY?.trim()) return null;
 	let from: string | null = null;

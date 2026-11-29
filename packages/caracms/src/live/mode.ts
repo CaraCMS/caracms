@@ -231,7 +231,7 @@ export function readMode(env: Env = process.env, production = env.NODE_ENV === '
 
 	let github: LiveSettings['github'] = { kind: 'memory' };
 	if (services === 'cloud' && !cloudKey && (!memory || production)) {
-		// M5 Decision 4: never the self-hosted variables instead (they were removed above).
+		// M5 Decision 4: never the standalone variables instead (they were removed above).
 		problems.push(CLOUD_KEY_MISSING_PROBLEM);
 	} else if (cloudKey && (!memory || production)) {
 		// The cloud names the repo (Decision 13), so GITHUB_REPO is a mistake and Railway's own variables are ignored.

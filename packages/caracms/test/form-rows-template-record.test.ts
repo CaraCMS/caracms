@@ -1,5 +1,5 @@
 // Form rows, Acceptance 18: a record the Tina template wrote (`fields.orderLines = [{ product, amount,
-// unit }]`, `v: 1`, in the template's `<id>.json`) opens in the inbox of a self-hosted site whose
+// unit }]`, `v: 1`, in the template's `<id>.json`) opens in the inbox of a standalone site whose
 // form declares that rows field, with its lines shown. Written to a folder in the template's format
 // (as template-submissions.test.ts does for the fixture's records) and read through the folder store.
 import assert from 'node:assert/strict';

@@ -23,7 +23,7 @@
  * The key beside the site's own forms and email variables fails it too (caracms-cloud M4
  * Decision 22), whether or not the media is the cloud's.
  *
- * With the config's `services` (caracms-cloud M5): `'self-hosted'` never fetches (the key is
+ * With the config's `services` (caracms-cloud M5): `'standalone'` never fetches (the key is
  * ignored); `'cloud'` without the key fails the build with Decision 4's sentence. The build
  * names the ignored variables once, here; the server, at its first request (`cloudMedia`).
  */

@@ -501,7 +501,7 @@ describe('caracms media import on CaraCMS Cloud (Acceptance 17)', () => {
 });
 
 /** `run` in this process, with the config's `services` given (a real config needs the site's Vite: readServices). */
-async function mediaIn(args: string[], { cwd, env, services }: { cwd: string; env: Record<string, string>; services: 'cloud' | 'self-hosted' | null }) {
+async function mediaIn(args: string[], { cwd, env, services }: { cwd: string; env: Record<string, string>; services: 'cloud' | 'standalone' | null }) {
 	let stdout = '';
 	let stderr = '';
 	const code = await runMedia(args, { cwd, env, services, stdout: { write: (t: string) => (stdout += t) }, stderr: { write: (t: string) => (stderr += t) } });
@@ -531,13 +531,13 @@ describe("caracms media import with the config's services (caracms-cloud M5, Acc
 		assert.equal(calls.length, 0);
 	});
 
-	test("'self-hosted' with the key uploads to the site's own bucket and names the key as ignored", async () => {
+	test("'standalone' with the key uploads to the site's own bucket and names the key as ignored", async () => {
 		const cwd = site('services-self', { 'a.jpg': photo });
-		const r = await mediaIn(['import', 'a.jpg'], { cwd, env: { ...S3_ENV(), ...CLOUD_ENV() }, services: 'self-hosted' });
+		const r = await mediaIn(['import', 'a.jpg'], { cwd, env: { ...S3_ENV(), ...CLOUD_ENV() }, services: 'standalone' });
 		assert.equal(r.code, 0, r.stderr);
 		assert.equal(uploadAsks.length, 0);
 		assert.ok(calls.length > 0);
-		assert.match(r.stderr, /CARACMS_CLOUD_KEY is set, but this site is self-hosted \(caracms\.config\.ts\): it's ignored\./);
+		assert.match(r.stderr, /CARACMS_CLOUD_KEY is set, but this site is standalone \(caracms\.config\.ts\): it's ignored\./);
 	});
 
 	test("the bin's copies match the package's: the replaced names and Decision 4's sentence", () => {
@@ -549,7 +549,7 @@ describe("caracms media import with the config's services (caracms-cloud M5, Acc
 		for (const names of [['S3_BUCKET'], ['S3_BUCKET', 'RESEND_API_KEY'], ['S3_BUCKET', 'IMGPROXY_KEY', 'MUX_TOKEN_ID']]) {
 			assert.equal(ignoredLine(names, 'cloud'), ignoredMessage(names, 'cloud'));
 		}
-		assert.equal(ignoredLine(['CARACMS_CLOUD_KEY'], 'self-hosted'), ignoredMessage(['CARACMS_CLOUD_KEY'], 'self-hosted'));
+		assert.equal(ignoredLine(['CARACMS_CLOUD_KEY'], 'standalone'), ignoredMessage(['CARACMS_CLOUD_KEY'], 'standalone'));
 		assert.match(ignoredLine(['S3_BUCKET'], 'cloud'), /Remove it once the move is done\.$/);
 	});
 

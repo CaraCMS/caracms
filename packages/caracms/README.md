@@ -39,10 +39,10 @@ one diff to review. Then look at what `init` would do:
 npx caracms init
 ```
 
-It asks where the site will run, [CaraCMS Cloud](#caracms-cloud) or self-hosted, then
+It asks where the site will run, [CaraCMS Cloud](#caracms-cloud) or standalone, then
 prints every file it would add and every edit it would make, as a diff, and changes
 nothing. (It asks only in a terminal: an agent or a script passes `--cloud` or
-`--self-hosted`.) When it looks right, apply it and install what it added:
+`--standalone`.) When it looks right, apply it and install what it added:
 
 ```sh
 npx caracms init --write
@@ -59,11 +59,11 @@ job of the `caracms-adopt` skill, one page at a time.
 
 Run from the site's root:
 
-- `caracms init [--write] [--railway] [--cloud | --self-hosted]`: add caracms to an Astro
+- `caracms init [--write] [--railway] [--cloud | --standalone]`: add caracms to an Astro
   site, or bring a set-up site's skills, schemas and CLAUDE.md block up to date.
-  `--cloud` or `--self-hosted` says where the site runs, written into `caracms.config.ts`
+  `--cloud` or `--standalone` says where the site runs, written into `caracms.config.ts`
   as `services` ([Where the site runs](#where-the-site-runs-services)); `--cloud` on a
-  self-hosted site also prints the steps of the move. `--railway` also writes a Railway
+  standalone site also prints the steps of the move. `--railway` also writes a Railway
   setup; without it, `init` prints the variables any host needs (Hosting, below).
 - `caracms validate [--fix] [--json]`: check the content against `caracms.config.ts`.
   Exits 1 when there are errors. `--fix` runs `caracms schemas` first, then lays each
@@ -426,13 +426,13 @@ email, video) come from, and nothing else decides it:
 
 ```ts
 export default defineSite({
-	services: 'cloud', // or 'self-hosted'
+	services: 'cloud', // or 'standalone'
 	collections: { … },
 	…
 });
 ```
 
-- **`'cloud'`**: everything comes through `CARACMS_CLOUD_KEY`. The self-hosted variables
+- **`'cloud'`**: everything comes through `CARACMS_CLOUD_KEY`. The standalone variables
   (the GitHub token or App and `GITHUB_REPO`, the image, video, and form and email ones
   below) are **ignored**, never read, and each is named once in the build log and once
   when the server starts:
@@ -443,20 +443,20 @@ export default defineSite({
   production build or server with no key fails with "This site runs on CaraCMS Cloud
   (caracms.config.ts), but CARACMS_CLOUD_KEY isn't set. Make a key for it in
   app.caracms.com." (the build fails; a running server's `/admin` answers 503 with it, and
-  the public site keeps serving). It never falls back to the self-hosted variables.
+  the public site keeps serving). It never falls back to the standalone variables.
   `astro dev` is local mode, with or without the key (see [working locally](#working-locally)).
-- **`'self-hosted'`**: the site's own variables, as [the variables](#the-variables) list
+- **`'standalone'`**: the site's own variables, as [the variables](#the-variables) list
   them. A `CARACMS_CLOUD_KEY` beside them is ignored the same way.
 - **Not set** (a site from before caracms 0.8.0): the key decides, and setting it beside
   the site's own variables is refused, as each section below says. The next `caracms init`
   adds the field.
 
-`caracms init --cloud` or `--self-hosted` writes the field (as the first line inside
+`caracms init --cloud` or `--standalone` writes the field (as the first line inside
 `defineSite({`). With neither, `init` asks in a terminal and, run by an agent or a script,
 leaves a set-up site's mode unset (and says so) or stops on a new one. Once the field is
 there, `init` reads it and never asks again.
 
-**Moving a self-hosted site onto the cloud.** `caracms init --cloud` on a self-hosted site
+**Moving a standalone site onto the cloud.** `caracms init --cloud` on a standalone site
 writes the field and prints the steps of the move, in order, each with the check that it
 worked: make the site, its key and the App's install in app.caracms.com; push the field
 (the host's build fails until the key is set: the old deployment keeps serving); copy the
@@ -470,7 +470,7 @@ in the environment or `.env`, `init --cloud` also checks it, showing the site, i
 the linked repo and whether the App is installed on it, or the cloud's reason for refusing
 it (it never prints the key). The `caracms-hosting` skill walks through all of this.
 
-**Leaving.** `caracms init --self-hosted` on a cloud site writes the field back and prints
+**Leaving.** `caracms init --standalone` on a cloud site writes the field back and prints
 the way back: set up the site's own services ([Hosting](#hosting)), copy the site's folder
 from the cloud's media bucket to a bucket of your own (the keys in content stay the same),
 set the variables, then remove the key.

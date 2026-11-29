@@ -4,7 +4,7 @@ import { resolve as resolvePath } from 'node:path';
 import { parseArgs } from 'node:util';
 
 export const PACKAGE_MANAGERS = ['pnpm', 'npm', 'yarn', 'bun'];
-/** Where the site runs. `init` still calls the second one self-hosted; here it's Standalone. */
+/** Where the site runs: the same two names `caracms init` and the config's `services` use. */
 export const MODES = ['cloud', 'standalone'];
 /** Deploy targets `caracms init` can write files for, plus `none` (init prints the variables any host needs). */
 export const DEPLOYS = ['railway', 'none'];
@@ -67,6 +67,7 @@ export function parse(argv) {
 				help: { type: 'boolean', short: 'h' },
 				cloud: { type: 'boolean' },
 				standalone: { type: 'boolean' },
+				// The flag's name before the mode was called standalone: still taken.
 				'self-hosted': { type: 'boolean' },
 				deploy: { type: 'string' },
 				tailwind: { type: 'boolean' },
@@ -171,7 +172,7 @@ export function steps({ dir, template = 'blank', mode, deploy, tailwind, pm, car
 		git('A git repository', 'init', '--quiet'),
 		git('', 'add', '--all'),
 		git('The first commit', 'commit', '--quiet', '--message', docs ? 'A blank Starlight site, and caracms installed' : `A blank Astro site${tailwind ? ' with Tailwind' : ''}, and caracms installed`),
-		step('caracms init', 'site', [...r.exec, 'caracms', 'init', '--write', mode === 'cloud' ? '--cloud' : '--self-hosted', ...(deploy === 'railway' ? ['--railway'] : [])]),
+		step('caracms init', 'site', [...r.exec, 'caracms', 'init', '--write', mode === 'cloud' ? '--cloud' : '--standalone', ...(deploy === 'railway' ? ['--railway'] : [])]),
 		// Not a command: index.js writes Home (and, with Tailwind, wires its stylesheet in), or the docs site's files.
 		docs ? work('The docs site', 'docs') : work('A Home page', 'home'),
 		step('What init asked for', 'site', [pm, 'install']),
@@ -278,9 +279,9 @@ ${components}
 `;
 }
 
-/** The kit's caracms.config.ts with init's answer for where the site runs (`services: 'cloud'` or `'self-hosted'`). */
+/** The kit's caracms.config.ts with init's answer for where the site runs (`services: 'cloud'` or `'standalone'`). */
 export function docsSiteConfig(kitConfigText, mode) {
-	const services = mode === 'cloud' ? 'cloud' : 'self-hosted';
+	const services = mode === 'cloud' ? 'cloud' : 'standalone';
 	if (!/services: '[a-z-]+'/.test(kitConfigText)) return null;
 	return kitConfigText.replace(/services: '[a-z-]+'/, `services: '${services}'`);
 }

@@ -1,6 +1,6 @@
 ---
 name: caracms-tina
-description: Port a site built on self-hosted Tina (a Caracode Tina template site, with `tina/`, `server.mjs` and pages as JSON read through `src/lib/sections.ts`) onto caracms — strip Tina, run the reference conversion script (`tina-to-caracms.mjs`) once, rewrite each block onto `Block`, `Text`, `RichText` and `Media` so text is typed on the page, carry page-wide rules and cards into the page component, re-model the content for the editor, deploy to a branch environment that can't publish to the live site, and prove visitors' pages look the same. Use when porting a Tina site, re-running its conversion, or adapting the script.
+description: Port a site built on standalone Tina (a Caracode Tina template site, with `tina/`, `server.mjs` and pages as JSON read through `src/lib/sections.ts`) onto caracms — strip Tina, run the reference conversion script (`tina-to-caracms.mjs`) once, rewrite each block onto `Block`, `Text`, `RichText` and `Media` so text is typed on the page, carry page-wide rules and cards into the page component, re-model the content for the editor, deploy to a branch environment that can't publish to the live site, and prove visitors' pages look the same. Use when porting a Tina site, re-running its conversion, or adapting the script.
 ---
 
 # Porting a Tina site onto caracms
@@ -69,8 +69,8 @@ Work on a branch (`caracms-port`, say) in a worktree of the site. Commit after e
 3. **Delete `content/`** (git keeps it). `init` refuses a `content/` that isn't caracms's.
 4. **Switch the adapter to standalone:** `@astrojs/node` with `mode: 'standalone'`.
    `caracms start` serves `dist/server/entry.mjs` and refuses any other mode.
-5. **`npx caracms init --cloud`** (or `--self-hosted`), read the dry run, then
-   **`npx caracms init --cloud --write`** (or `--self-hosted --write`) and install again
+5. **`npx caracms init --cloud`** (or `--standalone`), read the dry run, then
+   **`npx caracms init --cloud --write`** (or `--standalone --write`) and install again
    (caracms-adopt → section 1). The flag is the site's mode: choosing it is
    `caracms-hosting` → section 1, and it's always passed (without a terminal `init`
    won't pick one). It links the skills, writes the config (with `services`), the
@@ -438,7 +438,7 @@ Where the images are served from then depends on the mode (`services`, section 1
   `CARACMS_CLOUD_KEY` alone shows images (a key per place: the laptop, the branch
   environment). The template's own imgproxy keeps serving Tina's site untouched until
   the switch.
-- **Self-hosted:** caracms signs every URL (`CARACMS_MEDIA_URL`, `IMGPROXY_KEY`,
+- **Standalone:** caracms signs every URL (`CARACMS_MEDIA_URL`, `IMGPROXY_KEY`,
   `IMGPROXY_SALT`, `S3_BUCKET`). The template's production imgproxy is unsigned and its
   URLs are cached by the CDN, so **never give it a key while Tina runs**: stand up a new,
   signed imgproxy beside it, reading the same bucket.
@@ -518,7 +518,7 @@ needs the same pieces there (the caracms README's Hosting section has each host)
     app.caracms.com, as `CARACMS_CLOUD_KEY`; no imgproxy, buckets, Resend, Mux or GitHub
     variables (the key replaces them). Its images are the ones `media push` copied
     (section 7).
-  - **Self-hosted:** a signed imgproxy and its own submissions bucket. It reads the live
+  - **Standalone:** a signed imgproxy and its own submissions bucket. It reads the live
     media bucket (caracms only ever adds to a bucket). Its variables copy production's
     where they carry over (`RESEND_API_KEY`, `FORMS_FROM`, the site's `MUX_TOKEN_*`).
 - **`CARACMS_MAIN_BRANCH` and `CARACMS_DRAFTS_BRANCH`** name caracms's two branches
@@ -527,7 +527,7 @@ needs the same pieces there (the caracms README's Hosting section has each host)
   commits to the port branch and redeploys the environment, and the live site's `main`
   never moves. With the defaults, the first Publish would land caracms's content on the
   live site's `main`.
-- Self-hosted, a GitHub credential on the environment, as for any caracms site: a
+- Standalone, a GitHub credential on the environment, as for any caracms site: a
   fine-grained token on the site's repo, or the App (the caracms README → Hosting →
   GitHub). On the cloud, the caracms App on the repo covers it (`caracms-hosting` →
   section 1).

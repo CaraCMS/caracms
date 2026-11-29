@@ -213,7 +213,7 @@ describe('the variables (Decision 5)', () => {
 		assert.equal(shell.CARACMS_CLOUD_URL, 'http://127.0.0.1:3211', 'one exported in the shell still wins');
 	});
 
-	test('a cloud key set but empty in the env files: one warning naming the file, never on a self-hosted site', () => {
+	test('a cloud key set but empty in the env files: one warning naming the file, never on a standalone site', () => {
 		const root = mkdtempSync(join(tmpdir(), 'caracms-env-'));
 		try {
 			writeFileSync(join(root, '.env'), 'CARACMS_CLOUD_KEY=ck_real\n');
@@ -224,7 +224,7 @@ describe('the variables (Decision 5)', () => {
 				"CARACMS_CLOUD_KEY is set but empty in .env.development.local, so this site's images, uploads and video from CaraCMS Cloud are off. The usual cause is a .env.*.local file overriding the key in .env: remove the empty line or put the key there.",
 			);
 			assert.match(emptyCloudKeyWarning({ CARACMS_CLOUD_KEY: '  ' }, {}, 'cloud', root, 'development') ?? '', /set but empty in \.env\.development\.local/, 'whitespace is empty too');
-			assert.equal(emptyCloudKeyWarning({ CARACMS_CLOUD_KEY: '' }, {}, 'self-hosted', root, 'development'), null, 'not on a self-hosted site');
+			assert.equal(emptyCloudKeyWarning({ CARACMS_CLOUD_KEY: '' }, {}, 'standalone', root, 'development'), null, 'not on a standalone site');
 			assert.equal(emptyCloudKeyWarning({ CARACMS_CLOUD_KEY: '' }, { CARACMS_CLOUD_KEY: 'ck_env' }, 'cloud', root, 'development'), null, 'a real key in the environment wins');
 			assert.equal(emptyCloudKeyWarning({}, {}, 'cloud', root, 'development'), null, 'not set at all is the setup check\'s business');
 			assert.equal(emptyCloudKeyWarning({ CARACMS_CLOUD_KEY: 'ck_real' }, {}, 'cloud', root, 'development'), null);

@@ -1,15 +1,15 @@
-// `caracms init [--write] [--railway] [--cloud | --self-hosted]` (M8 Decisions 7–13,
+// `caracms init [--write] [--railway] [--cloud | --standalone]` (M8 Decisions 7–13,
 // caracms-cloud M5 Decisions 5–11): add caracms's plumbing to an existing Astro site, and
 // nothing about its design.
 //
 // - Run plainly, it prints every file it would add and every edit as a diff, and writes
 //   nothing. `--write` applies exactly that, then writes the schemas (`caracms schemas`).
-// - Where the site runs (the config's `services`, M5): `--cloud` or `--self-hosted` writes
+// - Where the site runs (the config's `services`, M5): `--cloud` or `--standalone` writes
 //   it into the `defineSite({` literal. With neither and no field yet, it asks only when a
 //   person can answer (a terminal on both ends); otherwise a new site stops and names both
 //   flags, and a site already set up gets everything else and "Mode not set". A field
 //   already there is the mode, never asked again; a flag against it is the move: `--cloud`
-//   prints the move list for a self-hosted site, `--self-hosted` the way back. `--cloud`
+//   prints the move list for a standalone site, `--standalone` the way back. `--cloud`
 //   checks the key (`GET /v1/settings`) when it can find one, never printing it.
 // - It stops on anything in the way (Decision 9), naming each problem with what to do, and
 //   writes nothing. One run reports every problem, the git checks included.
@@ -101,7 +101,7 @@ const SKILL_BLURBS = {
 	'caracms-blocks': 'building the site: blocks and their fields, collections, text styles, the page component, forms, and scripts beside the editor',
 	'caracms-adopt': 'bringing the site\'s existing pages onto caracms, one page at a time, and checking they look the same',
 	'caracms-tina': 'porting a site built on Tina (a Tina template site) onto caracms with the reference conversion script, re-runnable on newer content',
-	'caracms-hosting': "where the site runs, CaraCMS Cloud or self-hosted: choosing the mode with `caracms init`, the server's host, moving a self-hosted site onto the cloud, and what to do about each of the cloud's refusals",
+	'caracms-hosting': "where the site runs, CaraCMS Cloud or standalone: choosing the mode with `caracms init`, the server's host, moving a standalone site onto the cloud, and what to do about each of the cloud's refusals",
 	'caracms-upgrade': 'moving the site onto a newer caracms release: the steps in order, and what each release breaks, needs run, shows and offers to adopt',
 	'caracms-starlight': 'only for an Astro Starlight docs site: each page drawn in <StarlightPage>, the docs kit (sidebar, docs blocks, .md pages, llms.txt), heading ids, and the editor-preview traps',
 };
@@ -352,16 +352,16 @@ function listFiles(dir) {
 // ── Where the site runs (caracms-cloud M5) ──────────────────────────────────────
 
 /** The config's `services` values, as the flags name them. */
-export const MODES = ['cloud', 'self-hosted'];
+export const MODES = ['cloud', 'standalone'];
 /** Decision 5: a new site with no mode, no flag and no terminal to ask in. */
 export const NO_MODE_PROBLEM =
-	"Where will this site run? There's no terminal to ask in, so run init again with `--cloud` (CaraCMS Cloud) or `--self-hosted` (the site's own GitHub access, buckets and imgproxy).";
-export const BOTH_MODES_PROBLEM = '`--cloud` and `--self-hosted` are the two places a site runs: give one of them.';
+	"Where will this site run? There's no terminal to ask in, so run init again with `--cloud` (CaraCMS Cloud) or `--standalone` (the site's own GitHub access, buckets and imgproxy).";
+export const BOTH_MODES_PROBLEM = '`--cloud` and `--standalone` are the two places a site runs: give one of them.';
 /** The CLAUDE.md block's and the report's line for the mode (Decision 8). */
 export const MODE_LINES = {
 	cloud: 'This site runs on CaraCMS Cloud: see the `caracms-hosting` skill.',
-	'self-hosted': 'This site is self-hosted (its own GitHub access, buckets and imgproxy): see the `caracms-hosting` skill.',
-	none: 'Mode not set: run `caracms init --cloud` or `--self-hosted`.',
+	'standalone': 'This site is standalone (its own GitHub access, buckets and imgproxy): see the `caracms-hosting` skill.',
+	none: 'Mode not set: run `caracms init --cloud` or `--standalone`.',
 };
 
 /** The end of a string literal starting at `i` (its closing quote's index). */
@@ -443,10 +443,10 @@ const REPLACED_GROUPS = [
 ];
 
 /**
- * A self-hosted site's signs in the repo (Decision 9): each replaced variable found in
+ * A standalone site's signs in the repo (Decision 9): each replaced variable found in
  * `.env` or `.railway/railway.ts` (name → where), and whether railway.ts declares buckets or imgproxy.
  */
-export function selfHostedSigns(root) {
+export function standaloneSigns(root) {
 	const railwayText = read(join(root, '.railway/railway.ts'));
 	const dotenv = parseDotenv(read(join(root, '.env')) ?? '');
 	const found = new Map();
@@ -550,12 +550,12 @@ export async function askMode({ input = process.stdin, output = process.stdout }
 		for (;;) {
 			let answer;
 			try {
-				answer = (await rl.question('Where will this site run?\n  1. CaraCMS Cloud\n  2. Self-hosted (its own GitHub access, buckets and imgproxy)\nChoose 1 or 2: ')).trim().toLowerCase();
+				answer = (await rl.question('Where will this site run?\n  1. CaraCMS Cloud\n  2. Standalone (its own GitHub access, buckets and imgproxy)\nChoose 1 or 2: ')).trim().toLowerCase();
 			} catch {
 				return null;
 			}
 			if (answer === '1' || answer === 'cloud' || answer === 'caracms cloud') return 'cloud';
-			if (answer === '2' || answer === 'self-hosted' || answer === 'self hosted') return 'self-hosted';
+			if (answer === '2' || answer === 'standalone' || answer === 'self-hosted') return 'standalone';
 		}
 	} finally {
 		rl.close();
@@ -1122,7 +1122,7 @@ async function schemaChanges(site) {
 
 /**
  * The plan: problems (nothing happens when there are any), or the changes. `mode` is the
- * flag's (`'cloud'`, `'self-hosted'`, `'both'` for both flags, or null); `choose()` asks a
+ * flag's (`'cloud'`, `'standalone'`, `'both'` for both flags, or null); `choose()` asks a
  * person where the site runs, only called with no flag and no field (Decision 5).
  * @param {string} root
  * @param {{ write?: boolean, railway?: boolean, mode?: string | null, choose?: (() => Promise<string | null>) | null, pnpmVersion?: () => string | null }} [options]
@@ -1157,13 +1157,13 @@ export async function plan(root, { write = false, railway = false, mode: flag = 
 	changes.push(...loaded.schemas);
 
 	const where = [MODE_LINES[mode ?? 'none']];
-	// Decision 9: --cloud on a self-hosted site (or one with no field) with self-hosted signs is the move.
+	// Decision 9: --cloud on a standalone site (or one with no field) with standalone signs is the move.
 	if (mode === 'cloud' && field !== 'cloud') {
-		const signs = selfHostedSigns(root);
+		const signs = standaloneSigns(root);
 		if (signs.any) where.push(moveList(signs, { write }));
 	}
-	// Decision 12: --self-hosted on a cloud site, the way back.
-	if (mode === 'self-hosted' && field === 'cloud') where.push(WAY_BACK);
+	// Decision 12: --standalone on a cloud site, the way back.
+	if (mode === 'standalone' && field === 'cloud') where.push(WAY_BACK);
 	return { site, problems, changes, notes, done, hostVariables, mode, field, where, checkKey: mode === 'cloud' && (flag === 'cloud' || asked) };
 }
 
@@ -1188,14 +1188,14 @@ function apply(root, changes) {
 }
 
 /**
- * `caracms init [--write] [--railway] [--cloud | --self-hosted]`, from `root`. Returns the exit code; prints to `out` and `err` (stdout and stderr).
- * `cloud` and `selfHosted` are the flags. `ask` is how a person is asked where the site runs: by default only when stdin and stdout
+ * `caracms init [--write] [--railway] [--cloud | --standalone]`, from `root`. Returns the exit code; prints to `out` and `err` (stdout and stderr).
+ * `cloud` and `standalone` are the flags. `ask` is how a person is asked where the site runs: by default only when stdin and stdout
  * are both a terminal (Decision 5), never otherwise. `env` and `fetch` are the key check's (Decision 11); `env` is also where the
  * pnpm version comes from. `pnpmVersion` returns it, or null (starlight-target Decision 6; pnpmVersionOf).
- * @param {{ root: string, write?: boolean, railway?: boolean, cloud?: boolean, selfHosted?: boolean, ask?: (() => Promise<string | null>) | null, env?: Record<string, string | undefined>, fetch?: typeof fetch, pnpmVersion?: () => string | null, out?: { write(text: string): unknown }, err?: { write(text: string): unknown } }} options
+ * @param {{ root: string, write?: boolean, railway?: boolean, cloud?: boolean, standalone?: boolean, ask?: (() => Promise<string | null>) | null, env?: Record<string, string | undefined>, fetch?: typeof fetch, pnpmVersion?: () => string | null, out?: { write(text: string): unknown }, err?: { write(text: string): unknown } }} options
  */
-export async function run({ root, write = false, railway = false, cloud = false, selfHosted = false, ask, env = process.env, fetch: fetchImpl = fetch, pnpmVersion = () => pnpmVersionOf(env), out = process.stdout, err = process.stderr }) {
-	const flag = cloud && selfHosted ? 'both' : cloud ? 'cloud' : selfHosted ? 'self-hosted' : null;
+export async function run({ root, write = false, railway = false, cloud = false, standalone = false, ask, env = process.env, fetch: fetchImpl = fetch, pnpmVersion = () => pnpmVersionOf(env), out = process.stdout, err = process.stderr }) {
+	const flag = cloud && standalone ? 'both' : cloud ? 'cloud' : standalone ? 'standalone' : null;
 	const choose = ask !== undefined ? ask : process.stdin.isTTY && process.stdout.isTTY ? () => askMode() : null;
 	const p = await plan(root, { write, railway, mode: flag, choose, pnpmVersion });
 	if (p.problems.length) {

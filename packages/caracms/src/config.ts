@@ -291,11 +291,11 @@ export interface SiteConfig {
 	/**
 	 * Where the site's services come from (caracms-cloud M5 Decision 1): GitHub access,
 	 * media, forms and email, video. `'cloud'`: CaraCMS Cloud, through `CARACMS_CLOUD_KEY`.
-	 * `'self-hosted'`: the site's own variables. The other mode's variables are ignored,
+	 * `'standalone'`: the site's own variables. The other mode's variables are ignored,
 	 * with a warning (live/services.ts). Unset, the key decides, as before M5 (Decision 3).
-	 * `caracms init --cloud` or `--self-hosted` writes it.
+	 * `caracms init --cloud` or `--standalone` writes it.
 	 */
-	services?: Services;
+	services?: Services | typeof OLD_STANDALONE;
 	/**
 	 * Vivid, the on-site feedback widget (vivid.ts): `true` puts `data-vivid-field` and
 	 * `data-vivid-edit` on every field the package's components draw on a public page, so a
@@ -306,7 +306,9 @@ export interface SiteConfig {
 }
 
 /** The config's `services` values (live/services.ts). */
-export type Services = 'cloud' | 'self-hosted';
+export type Services = 'cloud' | 'standalone';
+/** The earlier name of `'standalone'`: a config that still says it reads as `'standalone'`. */
+export const OLD_STANDALONE = 'self-hosted';
 
 /** The config's `titleFallback` values (head.ts). */
 export type TitleFallback = 'page-and-brand' | 'site';
@@ -709,9 +711,10 @@ export function resolveSite(config: SiteConfig, root: string): ResolvedSite {
 	}
 
 	// caracms-cloud M5 Decision 1: where the site's services come from.
-	const services = config.services ?? null;
-	if (services !== null && services !== 'cloud' && services !== 'self-hosted') {
-		fail(`services must be 'cloud' (CaraCMS Cloud) or 'self-hosted' (the site's own GitHub access, bucket, imgproxy and so on) (got ${JSON.stringify(config.services)}).`);
+	// 'self-hosted' is the mode's name from before it was called standalone: still read, as 'standalone'.
+	const services = (config.services as string | undefined) === OLD_STANDALONE ? 'standalone' : (config.services ?? null);
+	if (services !== null && services !== 'cloud' && services !== 'standalone') {
+		fail(`services must be 'cloud' (CaraCMS Cloud) or 'standalone' (the site's own GitHub access, bucket, imgproxy and so on) (got ${JSON.stringify(config.services)}).`);
 	}
 
 	// Vivid (vivid.ts): the feedback widget's attributes on public pages.

@@ -2,11 +2,11 @@
  * Where the site's services come from (caracms-cloud M5): the config's `services` field,
  * not whichever variables happen to be set.
  *
- * - **`'cloud'`**: `CARACMS_CLOUD_KEY` is the one credential. The self-hosted variables
+ * - **`'cloud'`**: `CARACMS_CLOUD_KEY` is the one credential. The standalone variables
  *   (`REPLACED_VARIABLES`) are **removed from the environment the readers see**, so none is
  *   ever read, not even as a fallback (Decision 2, check 5), and each is named once per
  *   process as ignored.
- * - **`'self-hosted'`**: the site's own variables; `CARACMS_CLOUD_KEY` is removed and named
+ * - **`'standalone'`**: the site's own variables; `CARACMS_CLOUD_KEY` is removed and named
  *   as ignored the same way.
  * - **Unset**: the environment as it is, so the key decides and the "not both" refusals
  *   stand (Decision 3).
@@ -53,11 +53,11 @@ export const CLOUD_KEY_MISSING_PROBLEM = "This site runs on CaraCMS Cloud (carac
 
 const listed = (names: readonly string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-/** The ignored line for some of one group's variables (cloud), or for the key (self-hosted). */
+/** The ignored line for some of one group's variables (cloud), or for the key (standalone). */
 export function ignoredMessage(names: readonly string[], services: Services, group?: keyof typeof REPLACED_VARIABLES): string {
 	const one = names.length === 1;
 	const set = `${listed(names)} ${one ? 'is' : 'are'} set`;
-	if (services === 'self-hosted') return `${set}, but this site is self-hosted (caracms.config.ts): ${one ? "it's" : "they're"} ignored. Remove ${one ? 'it' : 'them'}, or run \`caracms init --cloud\` to move the site to CaraCMS Cloud.`;
+	if (services === 'standalone') return `${set}, but this site is standalone (caracms.config.ts): ${one ? "it's" : "they're"} ignored. Remove ${one ? 'it' : 'them'}, or run \`caracms init --cloud\` to move the site to CaraCMS Cloud.`;
 	const tail = group ? RETIRE[group] : 'Remove them once the move is done.';
 	return `${set}, but this site runs on CaraCMS Cloud (caracms.config.ts): ${one ? "it's" : "they're"} ignored. ${one ? tail.replace(/them/g, 'it') : tail}`;
 }
@@ -82,7 +82,7 @@ export function servicesEnv(env: Env, services: Services | null | undefined, log
 	if (!services) return env;
 	const seen = warned();
 	const out: Env = { ...env };
-	if (services === 'self-hosted') {
+	if (services === 'standalone') {
 		if (!set(env, 'CARACMS_CLOUD_KEY')) return env;
 		delete out.CARACMS_CLOUD_KEY;
 		if (!seen.has('CARACMS_CLOUD_KEY')) log(`[caracms] ${ignoredMessage(['CARACMS_CLOUD_KEY'], services)}`);
@@ -102,7 +102,7 @@ export function servicesEnv(env: Env, services: Services | null | undefined, log
 /** The names `servicesEnv` would ignore in `env` for `services` (init's move list, tests). */
 export function ignoredVariables(env: Env, services: Services | null | undefined): string[] {
 	if (!services) return [];
-	if (services === 'self-hosted') return set(env, 'CARACMS_CLOUD_KEY') ? ['CARACMS_CLOUD_KEY'] : [];
+	if (services === 'standalone') return set(env, 'CARACMS_CLOUD_KEY') ? ['CARACMS_CLOUD_KEY'] : [];
 	return Object.values(REPLACED_VARIABLES).flatMap((names) => names.filter((name) => set(env, name)));
 }
 

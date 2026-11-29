@@ -79,7 +79,7 @@ for (const pm of ['pnpm', 'npm'] as const) {
 			assert.ok(!existsSync(join(site, 'src/components/caracms')));
 			const diff = sh('diff', ['-r', join(site, 'node_modules/caracms/starlight-kit/src/starlight-kit'), join(site, 'src/starlight-kit')], site);
 			assert.ok(diff.ok, `src/starlight-kit differs from the package's kit:\n${tail(diff.out)}`);
-			assert.match(readFileSync(join(site, 'caracms.config.ts'), 'utf8'), /services: 'self-hosted'/);
+			assert.match(readFileSync(join(site, 'caracms.config.ts'), 'utf8'), /services: 'standalone'/);
 			const starlight = JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')).dependencies['@astrojs/starlight'];
 			assert.equal(starlight, JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')).devDependencies['@astrojs/starlight'], "Starlight at caracms's pin");
 			assert.deepEqual(readdirSync(join(site, 'src/content/docs')), ['.gitkeep']);

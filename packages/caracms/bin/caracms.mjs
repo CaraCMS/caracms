@@ -31,9 +31,9 @@ import { createGate, describeClientIpSource, markProcessGated, parsePrelaunch, p
 
 const USAGE = `Usage: caracms <command>, from the site's root
 
-  init [--write] [--railway] [--cloud | --self-hosted]
+  init [--write] [--railway] [--cloud | --standalone]
                               Add caracms to an existing Astro site, and say where it runs (CaraCMS
-                              Cloud or self-hosted). Shows the change; --write applies it.
+                              Cloud or standalone). Shows the change; --write applies it.
   schemas                     Write schemas/ from caracms.config.ts, and add $schema to content files.
   validate [--fix] [--json]   Check content against caracms.config.ts. --fix runs \`schemas\` first,
                               then lays content files out as the editor saves them;
@@ -186,7 +186,7 @@ async function main(argv) {
 			if (rest.length) return usage(`start takes no arguments.`);
 			return start();
 		case 'init': {
-			const f = flags('init', rest, ['--write', '--railway', '--cloud', '--self-hosted']);
+			const f = flags('init', rest, ['--write', '--railway', '--cloud', '--standalone', '--self-hosted']);
 			if (f.error) return usage(f.error);
 			const { run } = await import('./init.mjs');
 			process.exitCode = await run({
@@ -194,7 +194,8 @@ async function main(argv) {
 				write: f.set.has('--write'),
 				railway: f.set.has('--railway'),
 				cloud: f.set.has('--cloud'),
-				selfHosted: f.set.has('--self-hosted'),
+				// --self-hosted: the flag's name before the mode was called standalone, still taken.
+				standalone: f.set.has('--standalone') || f.set.has('--self-hosted'),
 			});
 			return;
 		}

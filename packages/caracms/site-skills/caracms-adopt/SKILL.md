@@ -22,15 +22,15 @@ Start from a clean git checkout (untracked files are fine). The order is:
    (or `pnpm add caracms --save-exact`).
 2. **Commit the install** (`package.json` and the lockfile). `init --write` refuses while
    tracked files have uncommitted changes, so that its own change is one diff to review.
-3. **`npx caracms init --cloud`** (or `--self-hosted`), the dry run (below), and read it.
+3. **`npx caracms init --cloud`** (or `--standalone`), the dry run (below), and read it.
    The flag is the site's mode, where its services come from: choosing it is
    `caracms-hosting` → section 1. Always pass it: run without a terminal, `init` won't
    pick a mode, and on a new site it writes nothing and exits 1.
-4. **`npx caracms init --cloud --write`** (or `--self-hosted --write`).
+4. **`npx caracms init --cloud --write`** (or `--standalone --write`).
 5. **Install again** (`npm install` / `pnpm install`): `init` adds dependencies to
    `package.json`.
 
-**`npx caracms init --cloud`** (or `--self-hosted`) without `--write` is a dry run: it
+**`npx caracms init --cloud`** (or `--standalone`) without `--write` is a dry run: it
 writes nothing and prints
 
 - one line per file: `add` (a new file), `edit` (an existing one), `remove` / `unlink` (a
@@ -53,7 +53,7 @@ adapter in middleware mode; an Astro outside caracms's range, or none; a Tina si
 port, not `init`; an untracked leftover `tina/__generated__/` is only a note). `init --write` also refuses with uncommitted changes
 to tracked files: usually the install of step 1, not yet committed.
 
-Read the diff. Then **`npx caracms init --cloud --write`** (or `--self-hosted --write`),
+Read the diff. Then **`npx caracms init --cloud --write`** (or `--standalone --write`),
 install again (`npm install` / `pnpm install`), and commit that as one change.
 
 caracms's skills are copied into `.claude/skills/` by `init`, as real files committed with
@@ -66,7 +66,7 @@ install that runs before the repo is copied in (Railway's, `ERR_PNPM_NO_AGENT_SK
 `init` added:
 
 - `caracms.config.ts`: a `pages` collection at `/` (nested), one `text` block, no text
-  styles, and `services: 'cloud'` (or `'self-hosted'`), the mode;
+  styles, and `services: 'cloud'` (or `'standalone'`), the mode;
 - `src/components/caracms/Page.astro` (the page component) and `TextBlock.astro`;
 - `src/pages/[...path].astro`, the one catch-all, which serves every document with an
   address (the pages today; a collection added later needs no route of its own, section
@@ -116,7 +116,7 @@ is the exception (section 4).
 **Images need credentials** in the site's `.env` (never committed). On CaraCMS Cloud
 that's `CARACMS_CLOUD_KEY` alone: a key labelled for this laptop, made in
 app.caracms.com (`caracms-hosting` → section 1); it shows, imports and uploads images,
-and `astro dev` still edits the files on disk. Self-hosted, it's the media
+and `astro dev` still edits the files on disk. Standalone, it's the media
 variables: `CARACMS_MEDIA_URL` (imgproxy's origin), `IMGPROXY_KEY`, `IMGPROXY_SALT` and
 `S3_BUCKET` to show images, plus `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID` and
 `S3_SECRET_ACCESS_KEY` to import and upload them. Without them `astro dev` draws a
@@ -623,7 +623,7 @@ touch the `drafts` branch.
 ## 11. Before the first deploy: `caracms-hosting`
 
 The site's hosting is `caracms-hosting`'s, not this skill's. Before the site is first
-deployed with caracms, `init` must have run with the mode (`--cloud` or `--self-hosted`,
+deployed with caracms, `init` must have run with the mode (`--cloud` or `--standalone`,
 section 1), so `caracms.config.ts` has `services`; then follow `caracms-hosting`: the
-host for the server (section 2), and, for a site that ran self-hosted and is going onto
+host for the server (section 2), and, for a site that ran standalone and is going onto
 the cloud, the move list `init --cloud` prints (section 3).

@@ -53,7 +53,7 @@ describe('a site with a YAML content collection, set up by init (Acceptance 5, 1
 	test('every existing page, the collection included, builds and renders as before; /about is the document once about.astro goes', async () => {
 		const root = makeSite();
 		let err = '';
-		const code = await run({ root, write: true, selfHosted: true, ask: null, out: { write: () => true }, err: { write: (s: string) => (err += s) } });
+		const code = await run({ root, write: true, standalone: true, ask: null, out: { write: () => true }, err: { write: (s: string) => (err += s) } });
 		assert.equal(code, 0, err);
 
 		// After init: the code routes serve everything, and the collection renders.

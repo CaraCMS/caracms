@@ -1,6 +1,6 @@
 ---
 name: caracms-hosting
-description: Set up where a caracms site runs — choose its mode (CaraCMS Cloud or self-hosted, the `services` field in caracms.config.ts) and run `caracms init --cloud` or `--self-hosted`, put its server on a host (Railway through `init --railway`; Render, Fly or a VPS by hand), move a self-hosted site onto the cloud by following `init`'s move list in order, and read the cloud's refusals (a storage or video limit, the daily email limit, a switched-off team, a revoked key, the GitHub App not installed) with what to do for each. Use before a site's first deploy, when moving a site between modes, when changing its host, or when the cloud says no.
+description: Set up where a caracms site runs — choose its mode (CaraCMS Cloud or standalone, the `services` field in caracms.config.ts) and run `caracms init --cloud` or `--standalone`, put its server on a host (Railway through `init --railway`; Render, Fly or a VPS by hand), move a standalone site onto the cloud by following `init`'s move list in order, and read the cloud's refusals (a storage or video limit, the daily email limit, a switched-off team, a revoked key, the GitHub App not installed) with what to do for each. Use before a site's first deploy, when moving a site between modes, when changing its host, or when the cloud says no.
 ---
 
 # Where a caracms site runs
@@ -11,12 +11,12 @@ A site makes three choices, and they're separate:
   `caracms-tina`, `caracms-adopt`. Those skills hand over to this one before the first
   deploy.
 - **Its mode**, where its services come from (GitHub access, media, forms and email,
-  video): **CaraCMS Cloud** or **self-hosted**. Section 1.
+  video): **CaraCMS Cloud** or **standalone**. Section 1.
 - **Where its server runs**: a cloud site still runs its own Node server and Redis
   somewhere. Section 2.
 
 **The config says the mode; the variables don't.** `services` in `caracms.config.ts`
-(`'cloud'` or `'self-hosted'`, inside `defineSite({ … })`) is the one source of truth.
+(`'cloud'` or `'standalone'`, inside `defineSite({ … })`) is the one source of truth.
 Variables from the other mode are leftovers to retire, never a second opinion: with the
 field set, the site ignores them and says so once at build, once at the server's first
 request and once from `media import`:
@@ -40,28 +40,28 @@ Commands run from the site's root: `npx caracms …`, or `pnpm caracms …` in a
 | Mode | The site's server needs | On its host |
 |---|---|---|
 | **CaraCMS Cloud** | `CARACMS_CLOUD_KEY`, plus the site's own `SITE_URL`, `REDIS_URL`, `CARACMS_SECRET`, sign-in (`CARACMS_ALLOW` and/or the backup sign-in), Turnstile | the site and Redis |
-| **Self-hosted** | a GitHub token or App and `GITHUB_REPO`, the media bucket and imgproxy, a submissions bucket, Resend, Mux, plus everything in the row above but the key | the site, Redis, two buckets, imgproxy |
+| **Standalone** | a GitHub token or App and `GITHUB_REPO`, the media bucket and imgproxy, a submissions bucket, Resend, Mux, plus everything in the row above but the key | the site, Redis, two buckets, imgproxy |
 
 The full list, per variable, is the README's *Hosting → The variables*.
 
 **CaraCMS Cloud** is for a site CaraCMS runs: it has a team and a site in
 app.caracms.com, its repo linked there, and the caracms GitHub App installed on that
-repo. **Self-hosted** is for a site that keeps its own buckets, imgproxy, Resend and
+repo. **Standalone** is for a site that keeps its own buckets, imgproxy, Resend and
 GitHub credential. If the brief or the person hasn't said which, ask. Don't pick one
 from what variables happen to be in `.env`.
 
 **Always pass the flag.** `init` asks for the mode only when a person is at a terminal;
 run by an agent or a script, it won't pick one. On a new site it writes nothing, exits 1
-and says to run it again with `--cloud` or `--self-hosted`; on a site already set up it
+and says to run it again with `--cloud` or `--standalone`; on a site already set up it
 does everything else, leaves the field out and says "Mode not set: run
-`caracms init --cloud` or `--self-hosted`."
+`caracms init --cloud` or `--standalone`."
 
 ```sh
 npx caracms init --cloud            # the dry run: read it
 npx caracms init --cloud --write    # writes services: 'cloud' and the rest
 ```
 
-(`--self-hosted` the same way. Both flags at once is a problem.)
+(`--standalone` the same way. Both flags at once is a problem.)
 
 - `init` writes the field as the first property of the `defineSite({` literal, or
   replaces an existing `services` property. If the config's `defineSite` argument isn't
@@ -71,7 +71,7 @@ npx caracms init --cloud --write    # writes services: 'cloud' and the rest
   skills and refreshes the CLAUDE.md block (whose first line says where the site runs)
   and the schemas. Run it after every caracms update.
 - **A flag that contradicts the field is a move**, not an error: `--cloud` on a
-  self-hosted site prints the move list (section 3); `--self-hosted` on a cloud site
+  standalone site prints the move list (section 3); `--standalone` on a cloud site
   prints the way back (section 3, the end).
 - **`init --cloud` checks the key** when it finds one (the environment, then `.env`): it
   shows the site and team the key belongs to, the linked repo, and whether the App is
@@ -92,7 +92,7 @@ build) fails, and a production server's `/admin` answers 503, with:
 > This site runs on CaraCMS Cloud (caracms.config.ts), but CARACMS_CLOUD_KEY isn't set.
 > Make a key for it in app.caracms.com.
 
-It never falls back to self-hosted variables that happen to be set.
+It never falls back to standalone variables that happen to be set.
 
 ## 2. Where the server runs
 
@@ -112,7 +112,7 @@ rest of this skill doesn't change for it.
 describes the whole Railway project, when the site has none:
 
 - `--cloud --railway`: the site and Redis, nothing else.
-- `--self-hosted --railway`: the site, Redis, the media and submissions buckets, and
+- `--standalone --railway`: the site, Redis, the media and submissions buckets, and
   imgproxy.
 
 Then the README's *Hosting → Railway* (the IP header and commit come by default; "Try
@@ -146,14 +146,14 @@ checked 2026-11-11.)
 
 By hand, from the README's *Hosting → Render*: one instance (no autoscaling), the IP
 default to check, the commit Render sets. Put the mode's variables (section 1) on the
-web service, Redis beside it (*Hosting → Redis*). A self-hosted site also needs its two
+web service, Redis beside it (*Hosting → Redis*). A standalone site also needs its two
 buckets and an imgproxy somewhere the server can reach.
 
 ### Fly
 
 By hand, from the README's *Hosting → Fly*: one machine, a GitHub Action to deploy on a
 push to `main`, the IP header. The mode's variables as Fly secrets; Redis (Upstash works,
-in the site's region). A self-hosted site needs its buckets and imgproxy elsewhere.
+in the site's region). A standalone site needs its buckets and imgproxy elsewhere.
 
 ### A VPS
 
@@ -161,9 +161,9 @@ By hand, from the README's *Hosting → A VPS, behind Caddy or nginx*: the proxy
 `CARACMS_CLIENT_IP_HEADER` set to match it, a deploy on a push to `main`, Redis. The
 mode's variables in the server's environment.
 
-## 3. The move: self-hosted to CaraCMS Cloud
+## 3. The move: standalone to CaraCMS Cloud
 
-**Follow the list `init --cloud` prints, in its order.** On a site that's self-hosted
+**Follow the list `init --cloud` prints, in its order.** On a site that's standalone
 (the field says so, or there's none and the site has a `.railway/railway.ts` with
 buckets or imgproxy, or media, video, forms or GitHub variables in `.env`),
 `npx caracms init --cloud --write` writes `services: 'cloud'` and prints the steps to
@@ -224,9 +224,9 @@ The list's steps, for orientation (what `init` prints is the one to follow):
 person's call: say what's ready to go and let them do it, or do it when they say so.
 Everything before step 7 can be reverted with git and the host's variables.
 
-**The way back** (cloud to self-hosted): `npx caracms init --self-hosted --write` writes
+**The way back** (cloud to standalone): `npx caracms init --standalone --write` writes
 the field and prints the README's leaving notes: copy the site's cloud folder to a bucket
-of your own (the keys in content stay the same), set the self-hosted variables, and stand
+of your own (the keys in content stay the same), set the standalone variables, and stand
 up what the mode needs on the host (section 2).
 
 ## 4. When the cloud says no

@@ -92,7 +92,7 @@ async function seed(w: World) {
 	if (!w.memory.refs.has('main')) w.memory.seed([...(await siteFiles(site)), { path: 'starter/src/Page.astro', contents: 'page\n' }]);
 }
 
-/** A server on the cloud (or, with `github`, self-hosted), its runtime and live editor. */
+/** A server on the cloud (or, with `github`, standalone), its runtime and live editor. */
 async function server(w: World, github: LiveSettings['github'] = { kind: 'cloud', key: KEY, url: CLOUD }): Promise<{ ed: LiveEditor; backend: GitHubBackend }> {
 	await seed(w);
 	const now = () => w.clock.t;
@@ -237,15 +237,15 @@ describe('finding 7: a repo renamed or transferred on GitHub', () => {
 		assert.deepEqual(reposAsked(w, from), [NEW]);
 	});
 
-	test('a self-hosted site (its own token, no cloud) is unaffected: its repo is its own setting, and the cloud is never asked', async () => {
+	test('a standalone site (its own token, no cloud) is unaffected: its repo is its own setting, and the cloud is never asked', async () => {
 		const w = world('github_pat_site_a');
 		const { ed, backend } = await server(w, { kind: 'token', token: 'github_pat_site_a', owner: 'example-org', repo: 'site-a' });
 		w.clock.t += 2 * 60 * MIN;
-		await write(ed, 'Self-hosted');
+		await write(ed, 'Standalone');
 		w.clock.t += 61 * SEC;
 		assert.ok((await ed.sweep.tick()).commit);
 		assert.equal((await publish(ed)).result, 'published');
-		assert.equal(onBranch(w, 'main'), 'Self-hosted');
+		assert.equal(onBranch(w, 'main'), 'Standalone');
 		assert.equal(backend.gh.nameWithOwner, OLD);
 		assert.deepEqual(w.cloud, [], 'no call to the cloud');
 		assert.deepEqual(reposAsked(w, 0), [OLD]);

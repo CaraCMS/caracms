@@ -50,7 +50,7 @@ test('flags become answers, and a flag not given stays undefined so it can be as
 	assert.deepEqual(parse(['my-site', '--cloud', '--deploy', 'none', '--no-tailwind', '--pm', 'npm']), { help: false, dryRun: false, dir: 'my-site', template: undefined, title: undefined, mode: 'cloud', deploy: 'none', tailwind: false, pm: 'npm', caracms: undefined, problems: [] });
 	const bare = parse([]);
 	assert.deepEqual([bare.dir, bare.template, bare.title, bare.mode, bare.deploy, bare.tailwind, bare.pm, bare.caracms], Array(8).fill(undefined));
-	assert.equal(parse(['--self-hosted']).mode, 'standalone', "init's name for it still works");
+	assert.equal(parse(['--self-hosted']).mode, 'standalone', "the flag's earlier name still works");
 	assert.equal(parse(['--standalone']).mode, 'standalone');
 });
 
@@ -85,9 +85,9 @@ test('the steps: blank Astro, caracms pinned exact, a commit before init, init w
 	assert.ok(lines.findIndex((s) => s.run === 'home') > lines.findIndex((s) => s.title === 'caracms init'), 'Home is written after init');
 });
 
-test('Standalone is init\'s --self-hosted; no Railway and no Tailwind leave their steps out; npm has its own commands', () => {
+test('Standalone is init\'s --standalone; no Railway and no Tailwind leave their steps out; npm has its own commands', () => {
 	const cmds = steps({ dir: 's', mode: 'standalone', deploy: 'none', tailwind: false, pm: 'npm' }).filter((s) => s.cmd).map(line);
-	assert.ok(cmds.includes('npx caracms init --write --self-hosted'));
+	assert.ok(cmds.includes('npx caracms init --write --standalone'));
 	assert.ok(!cmds.some((c) => c.includes('tailwind')));
 	assert.ok(cmds.includes('npm install --save-exact caracms'));
 	assert.ok(cmds[0].startsWith('npx --yes create-astro@latest s '));
@@ -125,7 +125,7 @@ test('--dry-run prints the commands, with the package manager it was run with', 
 	const r = run(['my-site', '--standalone', '--dry-run']);
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stdout, /^pnpm dlx create-astro@latest my-site /);
-	assert.match(r.stdout, /\(in my-site\) pnpm exec caracms init --write --self-hosted --railway/);
+	assert.match(r.stdout, /\(in my-site\) pnpm exec caracms init --write --standalone --railway/);
 });
 
 test('inside an Astro site it points at caracms init and stops', () => {
@@ -155,7 +155,7 @@ const BLANK_021 = `pnpm dlx create-astro@latest my-site --template minimal --no-
 (in my-site) git init --quiet
 (in my-site) git add --all
 (in my-site) git commit --quiet --message "A blank Astro site with Tailwind, and caracms installed"
-(in my-site) pnpm exec caracms init --write --self-hosted --railway
+(in my-site) pnpm exec caracms init --write --standalone --railway
 (in my-site) pnpm install
 (in my-site) git add --all
 (in my-site) git commit --quiet --message "caracms init, and a Home page"
@@ -260,7 +260,7 @@ test("astro.config: caracms first, then the kit with mcp on, then Starlight with
 
 test("the kit's config with the answer for services", () => {
 	const kit = "export default defineSite({\n\tservices: 'cloud',\n});\n";
-	assert.match(docsSiteConfig(kit, 'standalone'), /services: 'self-hosted'/);
+	assert.match(docsSiteConfig(kit, 'standalone'), /services: 'standalone'/);
 	assert.match(docsSiteConfig(kit, 'cloud'), /services: 'cloud'/);
 	assert.equal(docsSiteConfig('no line', 'cloud'), null);
 });

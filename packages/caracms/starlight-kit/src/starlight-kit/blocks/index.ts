@@ -4,6 +4,7 @@
  */
 import { askAiBlock } from './ask-ai.ts';
 import { asideBlock } from './aside.ts';
+import { codeBlock } from './code.ts';
 import { screenshotBlock } from './screenshot.ts';
 import { stepsBlock } from './steps.ts';
 import { tableBlock } from './table.ts';
@@ -15,5 +16,6 @@ export const docsBlocks = {
 	steps: stepsBlock,
 	table: tableBlock,
 	screenshot: screenshotBlock,
+	code: codeBlock,
 	askAi: askAiBlock,
 };

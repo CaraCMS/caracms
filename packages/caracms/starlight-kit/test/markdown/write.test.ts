@@ -97,6 +97,32 @@ test('without media set up, a picture\'s URL falls back to its key', () => {
 	assert.match(md, /!\[C\]\((?:uploads\/c\.png|https?:\/\/\S+)\)/);
 });
 
+test('a code block is a fence with its language and file name, and reads back', () => {
+	const blocks = [
+		{ type: 'code', code: 'npm install caracms --save-exact\nnpx caracms init', lang: 'sh' },
+		{ type: 'code', code: 'export default defineSite({\n\tservices: \'cloud\',\n});', lang: 'ts', title: 'caracms.config.ts' },
+		{ type: 'code', code: 'A fence inside:\n```\nplain\n```', lang: 'text' },
+		{ type: 'code', code: '   ', lang: 'sh' },
+	];
+	const md = pageToMarkdown(entryOf({ title: 'T', blocks }));
+	assert.equal(
+		md,
+		['# T', '', '```sh', 'npm install caracms --save-exact', 'npx caracms init', '```', '', '```ts title="caracms.config.ts"', 'export default defineSite({', "\tservices: 'cloud',", '});', '```', '', '````', 'A fence inside:', '```', 'plain', '```', '````', ''].join('\n'),
+	);
+	// The empty one is left out; the rest come back as they were.
+	assert.deepEqual(markdownToPage(md).blocks, blocks.slice(0, 3));
+});
+
+test('a fence in another name for a language maps to it; one the block lacks is plain text, reported', () => {
+	const r = markdownToPage(['# T', '', 'Intro.', '', '```bash', 'ls', '```', '', '```rust', 'fn main() {}', '```', '', '  ```', '  indented', '  ```'].join('\n'));
+	assert.deepEqual(r.blocks.slice(1), [
+		{ type: 'code', code: 'ls', lang: 'sh' },
+		{ type: 'code', code: 'fn main() {}', lang: 'text' },
+		{ type: 'code', code: 'indented', lang: 'text' },
+	]);
+	assert.deepEqual(r.report.filter((e) => e.kind === 'code-language').map((e) => e.line), [9]);
+});
+
 test('steps carry on from their start, and read back with it', () => {
 	const resumed = { title: 'Resumed', blocks: [{ type: 'steps', steps: [[{ p: 'Three.' }], [{ p: 'Four.' }]], start: 3 }] };
 	const md = pageToMarkdown(entryOf(resumed));

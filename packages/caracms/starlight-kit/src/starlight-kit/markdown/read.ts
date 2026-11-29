@@ -27,12 +27,16 @@
  * - `---` dividers are dropped.
  * - `options.dropLists`: a `##` heading with one of these texts, and the list after it, are
  *   dropped (for a hand-kept table of contents the site's navigation replaces).
- * - Anything else (an HTML block such as `<details>`, a fenced code block, another comment)
+ * - A fenced code block → a code block: its language from the fence's first word (aliases such
+ *   as `bash` mapped; one the block doesn't have reads as plain text and is reported), a
+ *   `title="…"` its file name.
+ * - Anything else (an HTML block such as `<details>`, another comment)
  *   is kept as plain text and reported. Nothing is dropped silently.
  *
  * Links are kept as written: rewriting them is the caller's (mapStoredLinks in inline.ts).
  * Assumes the kit's blocks' stored shapes (blocks/).
  */
+import { codeLang, knownCodeLang, type CodeLang } from '../blocks/code.ts';
 import { markdownToStored, refLabel, storedToPlain, type InlineNote } from './inline.ts';
 
 export type StoredRich = ({ p: string } | { h2: string } | { h3: string } | { ul: string[] } | { ol: string[] })[];
@@ -42,11 +46,13 @@ export type StoredBlock =
 	| { type: 'aside'; kind: 'note' | 'tip' | 'caution' | 'danger'; body: StoredRich }
 	| { type: 'steps'; steps: StoredRich[]; start?: number }
 	| { type: 'table'; header: StoredRich[]; rows: { cells: StoredRich[] }[] }
-	| { type: 'screenshot'; capture: string; caption?: string };
+	| { type: 'screenshot'; capture: string; caption?: string }
+	| { type: 'code'; code: string; lang: CodeLang; title?: string };
 
 export type ReportKind =
 	| 'divider-dropped'
 	| 'screenshot-placeholder'
+	| 'code-language'
 	| 'image-not-fetched'
 	| 'blockquote-to-aside'
 	| 'list-dropped'
@@ -85,6 +91,8 @@ export interface MarkdownToPageOptions {
 }
 
 interface Line {
+	/** The line as written (its tabs kept): a code block's lines are taken from this. */
+	raw?: string;
 	text: string;
 	n: number;
 }
@@ -105,7 +113,7 @@ const ORDERED = /^(\d+)[.)](?:\s+(.*))?$/;
 const DIVIDER = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const SCREENSHOT = /^\s*<!--\s*screenshot:\s*([\s\S]*?)\s*-->\s*$/i;
 const IMAGE = /^\s*!\[((?:\\.|[^\]\\])*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)\s*$/;
-const FENCE = /^\s*(```|~~~)/;
+const FENCE = /^\s*(`{3,}|~{3,})/;
 const HTML = /^\s*<(?:[A-Za-z/]|!--)/;
 const QUOTE = /^\s{0,3}>/;
 const TABLE = /^\s*\|/;
@@ -325,7 +333,7 @@ const ASIDE_LEAD = /^\*\*(Note|Tip|Caution|Warning|Danger):\*\*\s*/;
 /** A Markdown article as a page (see the rules above). */
 export function markdownToPage(md: string, options: MarkdownToPageOptions = {}): MarkdownPage {
 	const r = new Reader();
-	const lines: Line[] = md.replace(/\r\n?/g, '\n').split('\n').map((text, k) => ({ text: text.replace(/\t/g, '    '), n: k + 1 }));
+	const lines: Line[] = md.replace(/\r\n?/g, '\n').split('\n').map((text, k) => ({ raw: text, text: text.replace(/\t/g, '    '), n: k + 1 }));
 	// Link reference definitions (`[g]: url`) outside fenced code: collected, and their lines
 	// blanked (the links that use them are written as normal links).
 	for (let k = 0, fence = ''; k < lines.length; k++) {
@@ -469,19 +477,34 @@ export function markdownToPage(md: string, options: MarkdownToPageOptions = {}):
 			i = next;
 			continue;
 		}
-		if (FENCE.test(text) || HTML.test(text)) {
-			const kept: string[] = [];
-			if (FENCE.test(text)) {
-				const fence = FENCE.exec(text)![1]!;
-				kept.push(text);
-				i++;
-				while (i < lines.length && !lines[i]!.text.trimStart().startsWith(fence)) kept.push(lines[i++]!.text);
-				if (i < lines.length) kept.push(lines[i++]!.text);
-			} else {
-				while (i < lines.length && !BLANK.test(lines[i]!.text)) kept.push(lines[i++]!.text);
+		if (FENCE.test(text)) {
+			// A fenced code block → a code block: its lines as they are, the fence's first word its
+			// language, `title="…"` its file name. The fence's own indent is taken off each line.
+			const fence = FENCE.exec(text)![1]!;
+			const indent = indentOf(text);
+			const info = text.trim().slice(fence.length).trim();
+			const titled = /\btitle=(?:"([^"]*)"|'([^']*)')/.exec(info);
+			const named = info.replace(/\btitle=(?:"[^"]*"|'[^']*')/, '').trim().split(/\s+/)[0] ?? '';
+			const inside: string[] = [];
+			i++;
+			while (i < lines.length && !lines[i]!.text.trimStart().startsWith(fence)) {
+				const line = lines[i++]!;
+				inside.push(line.raw ?? line.text);
 			}
+			if (i < lines.length) i++;
+			const code = inside.map((l) => (/^ */.exec(l)![0].length >= indent ? l.slice(indent) : l)).join('\n').replace(/\s+$/, '');
+			if (!knownCodeLang(named)) r.note(n, 'code-language', text.trim(), `a plain-text code block (the code block has no "${named}")`);
+			if (code.trim() !== '') {
+				const title = (titled?.[1] ?? titled?.[2] ?? '').trim();
+				blocks.push({ type: 'code', code, lang: codeLang(named), ...(title ? { title } : {}) });
+			}
+			continue;
+		}
+		if (HTML.test(text)) {
+			const kept: string[] = [];
+			while (i < lines.length && !BLANK.test(lines[i]!.text)) kept.push(lines[i++]!.text);
 			const raw = kept.join('\n');
-			r.note(n, 'unhandled', raw.split('\n')[0]!, `kept as plain text (${kept.length} line${kept.length === 1 ? '' : 's'}); rich text has no ${FENCE.test(text) ? 'code block' : 'HTML'}`);
+			r.note(n, 'unhandled', raw.split('\n')[0]!, `kept as plain text (${kept.length} line${kept.length === 1 ? '' : 's'}); rich text has no HTML`);
 			textBody().push({ p: raw.replace(/[\\*[\]]/g, (c) => `\\${c}`) });
 			continue;
 		}

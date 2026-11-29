@@ -37,7 +37,7 @@ A docs site is every page as a caracms page, drawn inside [Starlight](https://st
 
 It gets:
 
-- **The docs kit** in `src/starlight-kit/`: the sidebar from the page tree, five docs blocks (text, aside, steps, table, screenshot) and an Ask your AI block, each page's `.md` copy, `/llms.txt`, page actions (Copy page, Use with AI), and a read-only MCP server at `/mcp`, so readers can connect Claude or ChatGPT to the docs.
+- **The docs kit** in `src/starlight-kit/`: the sidebar from the page tree, six docs blocks (text, aside, steps, table, screenshot, code) and an Ask your AI block, each page's `.md` copy, `/llms.txt`, page actions (Copy page, Use with AI), and a read-only MCP server at `/mcp`, so readers can connect Claude or ChatGPT to the docs.
 - **`astro.config.mjs`**, written whole: caracms, the kit and Starlight, with the title and the kit's components.
 - **`src/styles/site.css`**, the one place the site's look goes: the accent, a font, and asides drawn with a thin border and a wash.
 - **A Home page and two sample pages** under Guides, about writing pages in the site. Delete them when you have your own.

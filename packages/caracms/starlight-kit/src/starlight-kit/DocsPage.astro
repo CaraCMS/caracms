@@ -8,6 +8,9 @@
  * - The page's title is Starlight's `title` (its H1 and <title>); `seo.description` is its
  *   `description` (<meta name="description">). `seo.title` and the share image aren't used:
  *   Starlight writes the head, so CaraCMS's <Head> and <Fonts> aren't here.
+ * - Starlight's <title> is "<page> | <site title>". Home's title is the site's name (the kit's
+ *   own rule, and what /llms.txt and /mcp use), which would read "Docs | Docs", so a page
+ *   titled as Home is gets the title alone.
  * - The sidebar is the page tree (sidebar.ts), from the render's own reader, so the preview
  *   shows the drafts. Prev and next follow it: Starlight works them out from the sidebar.
  * - The table of contents is the page's h2s and h3s, from caracms's `pageHeadings`: the same
@@ -36,9 +39,12 @@ const sidebar = await sidebarFrom(read, { groupLabels });
 // The site's name for the "Use with AI" menu's connect group (Home's title, as /mcp uses), when /mcp is on.
 const mcpName = hasTwin && mcp ? ((await read.document('pages', 'index'))?.title ?? null) : null;
 const headings = await pageHeadings(site, document, { collection, read });
+// A page titled as Home is (the site's name): the title once, not "<title> | <title>".
+const homeTitle = (await read.document('pages', 'index'))?.title;
+const head = title !== '' && title === homeTitle ? [{ tag: 'title' as const, content: title }] : [];
 ---
 
-<StarlightPage frontmatter={{ title, description }} sidebar={sidebar} headings={headings}>
+<StarlightPage frontmatter={{ title, description, head }} sidebar={sidebar} headings={headings}>
 	{hasTwin && <PageActions href={markdownUrl(path!)} siteUrl={build.siteUrl ?? Astro.url.origin} mcpName={mcpName} />}
 	<Blocks document={document} collection={collection} preview={preview} listPage={listPage} />
 </StarlightPage>

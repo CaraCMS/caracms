@@ -1,6 +1,6 @@
 ---
 name: caracms-starlight
-description: Put CaraCMS on an Astro Starlight docs site — CaraCMS pages drawn inside Starlight's `<StarlightPage>`, with the docs kit (`src/starlight-kit/`) for the sidebar from the page tree, the table of contents from heading ids, docs blocks (text, aside, steps, table, screenshot, Ask your AI), `.md` twins, `llms.txt`, an optional `/mcp` server, and the fixes Starlight's search and theme select need in the editor's preview. Use only on a site with `@astrojs/starlight` in its astro.config; skip it on every other caracms site.
+description: Put CaraCMS on an Astro Starlight docs site — CaraCMS pages drawn inside Starlight's `<StarlightPage>`, with the docs kit (`src/starlight-kit/`) for the sidebar from the page tree, the table of contents from heading ids, docs blocks (text, aside, steps, table, screenshot, code, Ask your AI), `.md` twins, `llms.txt`, an optional `/mcp` server, and the fixes Starlight's search and theme select need in the editor's preview. Use only on a site with `@astrojs/starlight` in its astro.config; skip it on every other caracms site.
 ---
 
 # CaraCMS on a Starlight site
@@ -19,7 +19,7 @@ empty.
 | The table of contents' entries and the headings' ids | **caracms** (`pageHeadings`, heading ids on every `h2`/`h3`) |
 | `.md` twins, `/llms.txt`, `/llms-full.txt` | **The kit**, from the page JSON. `starlight-llms-txt` reads the `docs` collection, which is empty |
 | Search | **Starlight's Pagefind**, over the built pages, production builds only |
-| Asides, steps, tables, screenshots | **The kit's docs blocks**: caracms rich text is only paragraphs, lists, h2 and h3 |
+| Asides, steps, tables, screenshots, code | **The kit's docs blocks**: caracms rich text is only paragraphs, lists, h2 and h3 |
 
 *Rejected:* a content loader feeding caracms pages into Starlight's `docs` collection. It
 gets search, sidebar and llms.txt for free, but loses editing on the page.
@@ -311,7 +311,7 @@ const headings = await pageHeadings(site, document, { collection, read });
 |---|---|
 | `DocsPage.astro` | The page component (section 2) |
 | `sidebar.ts` | `sidebarFrom(read: DocumentReader): Promise<SidebarItem[]>`: the page tree as Starlight's user-config sidebar (`{ label, link }`, `{ label, items }`). Also `sidebarPages(read)`: the public pages in sidebar order |
-| `blocks/` | The six docs blocks: a `.ts` schema and an `.astro` component each; `index.ts` exports `docsBlocks` (section 5) |
+| `blocks/` | The seven docs blocks: a `.ts` schema and an `.astro` component each; `index.ts` exports `docsBlocks` (section 5) |
 | `markdown/` | The Markdown writer and reader (`markdown/index.ts` is its seam), and `heading-id.ts`, which re-exports caracms's `headingId` |
 | `writer.ts` | Re-exports `pageToMarkdown` for the routes |
 | `llms.ts` | Which pages have a `.md` twin, and the text of `/llms.txt` and `/llms-full.txt` |
@@ -340,7 +340,8 @@ The kit's tests are in `test/`, beside `test/site/harness.ts`, which builds the 
   blockquote opening `**Note:**`, `**Tip:**`, `**Caution:**` or `**Danger:**`; steps as a
   numbered list from `start`; a table as GFM (a list in a cell flattened to `<br>` lines,
   reported through `options.report`); a screenshot with a picture as `![alt](url)` with its
-  caption in italics on the next line; an empty screenshot left out.
+  caption in italics on the next line; an empty screenshot left out; code as a fenced block
+  with its language and `title="…"`, the fence longer than any run of backticks inside it.
 - `markdownToPage(md: string, options?): { title, description, blocks, report }`: the
   inverse, an importer's core. `# H1` is the title, the first paragraph after it the
   description (and it stays in the body). Every conversion that changes the text's shape
@@ -417,7 +418,7 @@ the rendered ids, the TOC (`pageHeadings`) and a Markdown writer's anchors all u
 
 ## 5. The docs blocks
 
-The keys are stored in content (`"type": "aside"`): never rename one. `docsBlocks` has six.
+The keys are stored in content (`"type": "aside"`): never rename one. `docsBlocks` has seven.
 
 | Block | Fields | Drawn with |
 |---|---|---|
@@ -426,6 +427,7 @@ The keys are stored in content (`"type": "aside"`): never rename one. `docsBlock
 | `steps` | `steps`: list of rich text, no headings; `start`: number, min 1 | Starlight's `<Steps>` around `<ol start>` |
 | `table` | `header`: list of rich text; `rows`: list of `{ cells: list of rich text }` | a table that scrolls sideways on a phone |
 | `screenshot` | `image`: `media({ only: 'image', altFrom: 'capture' })`; `capture`: text, "What to capture"; `caption`: text | `<Media>` in a `<figure>` |
+| `code` | `code`: text, multiline; `lang`: select, plain text first (the default), then shell, JavaScript, TypeScript, Astro, JSON, HTML, CSS, YAML, Markdown, diff; `title`: text, "File name", optional | Starlight's `<Code>`: coloured, with a copy button, the file name as its title. Typed in the block's settings, not on the page. Empty, it draws nothing for visitors |
 | `askAi` | `title`: text, optional; `body`: text, optional, multiline | A box saying what connecting Claude or ChatGPT gets you, with a button for each. Meant for Home. Draws nothing with `mcp` off |
 
 - **A table row is `{ cells }`** because caracms refuses a bare `list(list(…))`. The header
@@ -533,7 +535,7 @@ stored. Its site name and summary come from Home's title and description.
   is tied to that source's folders, prefixes and hand-kept lists, so it belongs to the site.
 - Its hosting config, the dev ports, `.env`.
 
-**Not done yet**, so not in the kit: inline code and code blocks (caracms rich text has
-neither), Starlight's `<Tabs>`, `<Card>` and `<FileTree>`, and copying this skill only into
+**Not done yet**, so not in the kit: inline code (caracms rich text has none; a command
+inside a sentence stays plain words, and a whole command goes in a `code` block), Starlight's `<Tabs>`, `<Card>` and `<FileTree>`, and copying this skill only into
 Starlight sites (`init` copies it into every site; its description tells other sites to
 skip it).

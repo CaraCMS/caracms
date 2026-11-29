@@ -125,9 +125,9 @@ test('shapes the rules don\'t cover are kept as text and reported, never dropped
 	const body = (r.blocks[0] as { body: { p: string }[] }).body.map((b) => b.p);
 	assert.ok(body.some((p) => p.includes('<details>') && p.includes('Hidden text')));
 	assert.ok(body.some((p) => p === 'Press <kbd>Ctrl</kbd>.'));
-	assert.ok(body.some((p) => p.includes('code')));
-	assert.ok(body.some((p) => p.includes('a note to self')));
-	assert.deepEqual(r.report.map((e) => [e.kind, e.line]), [['unhandled', 5], ['html-tag', 10], ['html-tag', 10], ['unhandled', 12], ['unhandled', 16]]);
+	assert.deepEqual(r.blocks[1], { type: 'code', code: 'code', lang: 'text' });
+	assert.ok((r.blocks[2] as { body: { p: string }[] }).body.some((b) => b.p.includes('a note to self')));
+	assert.deepEqual(r.report.map((e) => [e.kind, e.line]), [['unhandled', 5], ['html-tag', 10], ['html-tag', 10], ['unhandled', 16]]);
 });
 
 test('reference-style links become normal links where defined; the definition lines go; both are reported', () => {

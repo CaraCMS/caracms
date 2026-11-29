@@ -15,15 +15,18 @@
  * - askAi: one line, `**Title** Text [Set it up](/mcp)`.
  * - screenshot: with a picture, `![alt](url)` (alt from the image, else "What to capture")
  *   and its caption on the next line in italics; without one, left out.
+ * - code: a fenced block, its language after the fence and a file name as `title="…"`; the
+ *   fence is longer than any run of backticks in the code. Empty, left out.
  * - A block type the writer doesn't know is left out and reported.
  *
  * Assumes the kit's blocks (blocks/): `text { body }`, `aside { kind, body }`,
  * `steps { steps }`, `table { header, rows: { cells } }`, `screenshot { image, capture,
- * caption }`, with values parsed as a `ReadEntry` gives them.
+ * caption }`, `code { code, lang, title }`, with values parsed as a `ReadEntry` gives them.
  */
 import type { ReadEntry } from 'caracms/document';
 import { settingsImageUrl } from 'caracms/content';
 import { ASK_AI_BODY, ASK_AI_TITLE } from '../blocks/ask-ai.ts';
+import { codeLang } from '../blocks/code.ts';
 import { stepsStart } from '../blocks/steps.ts';
 import { escapeMarkdownText, runsToMarkdown, runsPlain, type Run } from './inline.ts';
 
@@ -173,6 +176,17 @@ export function pageToMarkdown(entry: ReadEntry, options: PageToMarkdownOptions 
 				const url = imageUrl(image as { key: string });
 				const caption = typeof d.caption === 'string' ? d.caption.trim() : '';
 				out.push(`![${alt.replace(/[\\[\]]/g, (c) => `\\${c}`)}](${url.replace(/ /g, '%20').replace(/\)/g, '%29')})${caption ? `\n*${escapeMarkdownText(caption)}*` : ''}`);
+				break;
+			}
+			case 'code': {
+				const code = typeof d.code === 'string' ? d.code.replace(/\s+$/, '') : '';
+				if (code.trim() === '') break;
+				// A fence longer than any run of backticks in the code, so the code can't close it.
+				const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+				const lang = codeLang(d.lang);
+				const title = typeof d.title === 'string' ? d.title.trim().replace(/"/g, "'") : '';
+				const info = [lang === 'text' ? '' : lang, title ? `title="${title}"` : ''].filter(Boolean).join(' ');
+				out.push(`${fence}${info}\n${code}\n${fence}`);
 				break;
 			}
 			case 'askAi': {

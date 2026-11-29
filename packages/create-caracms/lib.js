@@ -285,13 +285,23 @@ export function docsSiteConfig(kitConfigText, mode) {
 	return kitConfigText.replace(/services: '[a-z-]+'/, `services: '${services}'`);
 }
 
+/**
+ * Home's description, which llms.txt and search engines show. A title that ends in "Docs" (as "Product Docs"
+ * does) would read "Documentation for Product Docs.", so that last word goes: "Documentation for Product."
+ * A bare "Docs" gives "Documentation.".
+ */
+export const docsDescription = (title) => {
+	const subject = title.replace(/\s*\b(docs|documentation)$/i, '').trim();
+	return subject ? `Documentation for ${subject}.` : 'Documentation.';
+};
+
 /** Home for a docs site, in the stored shape: the title, a description llms.txt uses, and the Ask your AI card. */
 export const docsHomePage = (title) =>
 	`${JSON.stringify(
 		{
 			$schema: '../../schemas/pages.schema.json',
 			title,
-			seo: { description: `Documentation for ${title}.` },
+			seo: { description: docsDescription(title) },
 			blocks: [
 				{ type: 'text', body: [{ p: 'Welcome. Pick a topic from the sidebar, or start with Guides: two sample pages on how this site is written. Change this page in the editor at /admin.' }] },
 				{ type: 'askAi' },

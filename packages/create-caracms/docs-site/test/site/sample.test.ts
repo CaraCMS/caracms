@@ -38,6 +38,13 @@ describe('the sample pages, built', () => {
 		);
 	});
 
+	test("Home's tab title is the site's name once, not \"<name> | <name>\"", () => {
+		const home = JSON.parse(readFileSync(path.join(repo, 'content/pages/index.json'), 'utf8')) as { title: string };
+		const title = /<title>([^<]*)<\/title>/.exec(site.read(htmlFile('/')))?.[1];
+		assert.ok(title && !title.includes(' | '), `Home's <title>: ${title}`);
+		assert.ok(home.title.length > 0);
+	});
+
 	test('prev and next follow the sidebar', () => {
 		const [first, second] = GUIDES;
 		assert.equal(pagination(site.read(htmlFile(first!))).next?.replace(/\/$/, ''), second);

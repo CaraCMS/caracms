@@ -11,7 +11,7 @@
  *
  *   node --experimental-strip-types packages/caracms/test/mockup-diff.ts            every state
  *   node --experimental-strip-types packages/caracms/test/mockup-diff.ts home docs  some states
- *   … --m3, --m4, --m5a, --m5b, --m6, --rt, --ap  only M3's (local mode), M4's (live mode), M5a's, M5b's, M6's, RT's or arrange pages'
+ *   … --m3, --m4, --m5a, --m5b, --m6, --rt, --ap, --ml  only M3's (local mode), M4's (live mode), M5a's, M5b's, M6's, RT's, arrange pages' or the media library's
  *   … --all     also print the differences explained below, with their reasons
  *   … --unused  also list the accepted differences nothing matched (to prune them)
  *
@@ -47,6 +47,7 @@ import { ALLOW_M5A, STATES_M5A } from './mockup-diff-m5a.ts';
 import { ALLOW_M5B, mediaOffline, seedLibrary, seedLogo, STATES_M5B } from './mockup-diff-m5b.ts';
 import { ALLOW_M6, ALLOW_M6_ELSEWHERE, STATES_M6 } from './mockup-diff-m6.ts';
 import { ALLOW_AP, STATES_AP } from './mockup-diff-ap.ts';
+import { ALLOW_ML, STATES_ML } from './mockup-diff-ml.ts';
 import { ALLOW_SCRUB } from './mockup-diff-scrub.ts';
 import { ALLOW_TWEAKS } from './mockup-diff-tweaks.ts';
 import { ALLOW_RT, barShape, compareShapes, ROOT_RT, STATES_RT, type BarShape } from './mockup-diff-rt.ts';
@@ -114,6 +115,10 @@ export interface State {
 	rt?: boolean;
 	/** An arrange-pages state (mockup-diff-ap.ts), against packages/caracms/test/mockups/arrange-pages.html, with its accepted differences. */
 	ap?: boolean;
+	/** A media library state (mockup-diff-ml.ts), against packages/caracms/test/mockups/media-library.html, with its accepted differences. */
+	ml?: boolean;
+	/** The state is about this tab holding changes the server doesn't have yet: don't wait for the bar to say Kept. */
+	unkept?: boolean;
 	/** Leave the mouse where the state put it (a drag held down over its target). */
 	holdMouse?: boolean;
 	/** Live mode: who the page is signed in as (default Niamh); null for nobody. */
@@ -616,7 +621,7 @@ const used = new Set<Allow>();
 
 /** M3's accepted differences cover local mode only; the M4 states (live mode), the M5a, M5b and RT states have their own (mockup-diff-m4.ts, -m5a.ts, -m5b.ts, -rt.ts). */
 function explain(diff: Diff, state: State): string | undefined {
-	const list = state.ap ? ALLOW_AP : state.rt ? ALLOW_RT : state.m6 ? ALLOW_M6 : state.m5b ? ALLOW_M5B : state.m5a ? ALLOW_M5A : state.live ? ALLOW_M4 : ALLOW;
+	const list = state.ml ? ALLOW_ML : state.ap ? ALLOW_AP : state.rt ? ALLOW_RT : state.m6 ? ALLOW_M6 : state.m5b ? ALLOW_M5B : state.m5a ? ALLOW_M5A : state.live ? ALLOW_M4 : ALLOW;
 	for (const a of [...list, ...ALLOW_M6_ELSEWHERE, ...ALLOW_SCRUB, ...ALLOW_TWEAKS]) {
 		if (a.state && !a.state.test(diff.state)) continue;
 		if (a.root && a.root !== diff.root) continue;
@@ -696,11 +701,11 @@ export interface StateResult {
 	diffs: Diff[];
 }
 
-export type Group = 'M3' | 'M4' | 'M5a' | 'M5b' | 'M6' | 'RT' | 'AP';
-const groupOf = (s: State): Group => (s.ap ? 'AP' : s.rt ? 'RT' : s.m6 ? 'M6' : s.m5b ? 'M5b' : s.m5a ? 'M5a' : s.live ? 'M4' : 'M3');
+export type Group = 'M3' | 'M4' | 'M5a' | 'M5b' | 'M6' | 'RT' | 'AP' | 'ML';
+const groupOf = (s: State): Group => (s.ml ? 'ML' : s.ap ? 'AP' : s.rt ? 'RT' : s.m6 ? 'M6' : s.m5b ? 'M5b' : s.m5a ? 'M5a' : s.live ? 'M4' : 'M3');
 
 export async function runMockupDiff(options: { states?: string[]; group?: Group; browser?: Browser; site?: DevSite } = {}): Promise<StateResult[]> {
-	let states = [...STATES, ...STATES_M4, ...STATES_M5A, ...STATES_M5B, ...STATES_M6, ...STATES_RT, ...STATES_AP];
+	let states = [...STATES, ...STATES_M4, ...STATES_M5A, ...STATES_M5B, ...STATES_M6, ...STATES_RT, ...STATES_AP, ...STATES_ML];
 	if (options.group) states = states.filter((s) => groupOf(s) === options.group);
 	if (options.states?.length) states = states.filter((s) => options.states!.includes(s.id));
 	const { server, origin } = await serveMockups();
@@ -761,8 +766,14 @@ async function runState(state: State, { origin, browser, site }: { origin: strin
 	const mctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 	await localFonts(mctx);
 	const mpage = await mctx.newPage();
-	await mpage.goto(`${origin}/${state.ap ? 'arrange-pages' : 'm2-editor'}.html#${state.mock ?? state.id}`);
-	if (state.ap) {
+	await mpage.goto(`${origin}/${state.ml ? 'media-library' : state.ap ? 'arrange-pages' : 'm2-editor'}.html${state.ml ? '?clean' : ''}#${state.mock ?? state.id}`);
+	if (state.ml) {
+		// The media library mockup draws its stage and sidebar from its script at once; there are no preview frames to wait for.
+		await mpage.waitForSelector('#side > *');
+		await mpage.waitForSelector('#stage > *');
+		await mpage.evaluate(() => document.fonts.ready);
+		await mpage.waitForTimeout(state.mockWait ?? 400);
+	} else if (state.ap) {
 		// The arrange mockup has no preview frames: its page is a stand-in.
 		await mpage.waitForSelector('#side .side-level');
 		await mpage.evaluate(() => document.fonts.ready);
@@ -816,7 +827,7 @@ async function runState(state: State, { origin, browser, site }: { origin: strin
 			await settle(page);
 		} else if (!state.noScript && !state.viewport) {
 			// Everything kept, as the mockup's states are (except the ones that are about keeping).
-			if (!['keeping', 'offline', 'live-keeping', 'live-offline', 'signed-out-edit', 'signed-out-removed', 'not-kept'].includes(state.id)) await page.waitForSelector('#bar [data-keep="kept"]', { timeout: 10000 });
+			if (!state.unkept && !['keeping', 'offline', 'live-keeping', 'live-offline', 'signed-out-edit', 'signed-out-removed', 'not-kept'].includes(state.id)) await page.waitForSelector('#bar [data-keep="kept"]', { timeout: 10000 });
 			if (!state.keepFocus) await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
 			if (!['blocks', 'overlays', 'too-long', 'drag'].includes(state.id) && !state.holdMouse) await parkMouse(page);
 			await settle(page);
@@ -856,12 +867,12 @@ export function report(results: StateResult[], all = false): { text: string; une
 if (import.meta.main) {
 	const args = process.argv.slice(2);
 	const all = args.includes('--all');
-	const group = args.includes('--m3') ? 'M3' : args.includes('--m4') ? 'M4' : args.includes('--m5a') ? 'M5a' : args.includes('--m5b') ? 'M5b' : args.includes('--m6') ? 'M6' : args.includes('--rt') ? 'RT' : args.includes('--ap') ? 'AP' : undefined;
+	const group = args.includes('--m3') ? 'M3' : args.includes('--m4') ? 'M4' : args.includes('--m5a') ? 'M5a' : args.includes('--m5b') ? 'M5b' : args.includes('--m6') ? 'M6' : args.includes('--rt') ? 'RT' : args.includes('--ap') ? 'AP' : args.includes('--ml') ? 'ML' : undefined;
 	const results = await runMockupDiff({ states: args.filter((a) => !a.startsWith('--')), group });
 	const { text, unexplained } = report(results, all);
 	console.log(text);
 	if (args.includes('--unused')) {
-		const lists: [string, Allow[]][] = [['M3', ALLOW], ['M4', ALLOW_M4], ['M5a', ALLOW_M5A], ['M5b', ALLOW_M5B], ['M6', ALLOW_M6], ['M6 elsewhere', ALLOW_M6_ELSEWHERE], ['RT', ALLOW_RT], ['AP', ALLOW_AP], ['copy scrub', ALLOW_SCRUB], ['tweaks', ALLOW_TWEAKS]];
+		const lists: [string, Allow[]][] = [['M3', ALLOW], ['M4', ALLOW_M4], ['M5a', ALLOW_M5A], ['M5b', ALLOW_M5B], ['M6', ALLOW_M6], ['M6 elsewhere', ALLOW_M6_ELSEWHERE], ['RT', ALLOW_RT], ['AP', ALLOW_AP], ['ML', ALLOW_ML], ['copy scrub', ALLOW_SCRUB], ['tweaks', ALLOW_TWEAKS]];
 		for (const [name, list] of lists) for (const a of list) if (!used.has(a)) console.log(`unused (${name}): ${a.state ?? ''} ${a.key} — ${a.reason.slice(0, 80)}`);
 	}
 	console.log(unexplained ? `\n${unexplained} unexplained difference(s).` : '\nEvery state matches the mockup, or differs only as accepted.');

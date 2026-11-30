@@ -251,11 +251,13 @@ const STATES: { name: string; go: (page: Page) => Promise<void> }[] = [
 	// ── M5b (on the in-memory bucket and Mux): the library, the media field with its focal point, the alt text asked
 	// for after placing, and Site Settings' logo and tab icon. Appended, so the indexes above stay.
 	{
-		name: 'M5b: the library, Show unused on, the stage as the drop target',
+		name: 'M5b: the library on the stage, its sidebar the summary',
 		go: async (page) => {
 			await toDocs(page);
 			await page.click('#side .media-row');
-			await page.waitForSelector('#side [data-media-mode="browse"] .mtile[data-key]');
+			// The library is on the stage now (media library Decision 1); the sidebar is its summary.
+			await page.waitForSelector('[data-library-stage] .lt[data-id]');
+			await page.waitForSelector('#side [data-media-mode="browse"]');
 		},
 	},
 	{
@@ -331,6 +333,16 @@ const STATES: { name: string; go: (page: Page) => Promise<void> }[] = [
 			await arranged(page);
 			await page.click('[data-pane-level="arrange"] [data-act="cancel"]');
 			await page.waitForSelector('[data-dialog="arrange-leave"]');
+		},
+	},
+	// The picker's Show unused switch (the library on the stage has a select, not a switch): appended, so the indexes above stay.
+	{
+		name: 'M5b: the picker, Show unused on',
+		go: async (page) => {
+			await goTo(page, '/admin/pages/visit');
+			await page.click(row(3));
+			await page.locator(`${BLOCK} [data-ff="media"] :is(.mdrop .btn, .media-acts .btn:has-text("Replace…"))`).first().click();
+			await page.waitForSelector('#side [data-media-mode="pick"] [data-act="lib-unused"][aria-checked="true"]');
 		},
 	},
 ];

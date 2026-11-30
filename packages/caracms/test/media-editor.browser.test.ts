@@ -33,6 +33,8 @@ const FILE = 'content/pages/visit.json';
 const DOC = '[data-pane-level="document"]';
 const BLOCK = '[data-pane-level="block"]';
 const SIDE = '#side';
+/** The library on the stage, where Site-wide → Media shows it (media library Decision 1). */
+const STAGE = '[data-library-stage]';
 /** The fixture's harbour wall: used on Visit's first text-and-media block with alt text. */
 const HARBOUR = 'uploads/3f9a1c07b2e4/harbour-wall.jpg';
 const HARBOUR_ALT = 'The harbour wall at low tide';
@@ -74,7 +76,7 @@ function png(w: number, h: number, shade: number): Buffer {
 async function open(path: string): Promise<Page> {
 	const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 	page.on('pageerror', (error) => console.error('[page]', error.message));
-	await page.goto(site.origin + path);
+	await page.goto(site.origin + path, { timeout: 90000 });
 	await page.waitForSelector('#stage[data-painted="true"]', { timeout: 20000 });
 	return page;
 }
@@ -101,6 +103,13 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
 /** Wait until the file's block field is `want` (JSON, keys in order). */
 async function fileHas(index: number, field: string, want: unknown, what: string) {
 	await eventually(() => sameJson(stored(index, field), want), 10000, `${what}: ${JSON.stringify(want)} (has ${JSON.stringify(stored(index, field))})`);
+}
+
+/** From the library (or any level) back to the documents list and into Visit. */
+async function toVisit(page: Page) {
+	await page.click(`${SIDE} [aria-label="Back to documents"]`);
+	await page.click(`${SIDE} [data-pane-level="documents"] .drow[data-doc="pages/visit"]`);
+	await page.waitForSelector(DOC, { state: 'visible' });
 }
 
 /** Open Visit's block `index` from the document level. */
@@ -137,18 +146,20 @@ describe('the media field and the library (M5b Phase 3)', { skip: browserSkip },
 		await page.click(`${SIDE} .lv >> nth=0`);
 		await page.click(`${SIDE} .media-row`);
 		await page.waitForSelector(`${SIDE} [data-media-mode="browse"]`);
-		await page.locator(`${SIDE} [data-lib-file]`).first().setInputFiles([
+		await page.waitForSelector(STAGE);
+		await page.locator(`${STAGE} [data-lib-file]`).first().setInputFiles([
 			{ name: 'kiln-door.png', mimeType: 'image/png', buffer: png(30, 20, 90) },
 			{ name: 'bench.png', mimeType: 'image/png', buffer: png(16, 20, 160) },
 		]);
-		await page.locator(`${SIDE} .mtile[data-key]`, { hasText: 'kiln-door.png' }).waitFor();
-		await page.locator(`${SIDE} .mtile[data-key]`, { hasText: 'bench.png' }).waitFor();
-		assert.match((await page.locator(`${SIDE} .mtile[data-key]`, { hasText: 'bench.png' }).textContent())!, /Just added/);
-		// The stage under the library is dimmed and is the drop target.
-		assert.equal(await page.isVisible('#stage-aside [data-drop="lib"]'), true);
+		await page.locator(`${STAGE} .lt[data-id]`, { hasText: 'kiln-door.png' }).waitFor();
+		await page.locator(`${STAGE} .lt[data-id]`, { hasText: 'bench.png' }).waitFor();
+		assert.match((await page.locator(`${STAGE} .lt[data-id]`, { hasText: 'bench.png' }).textContent())!, /Just added/);
+		// The library is the stage itself and the whole of it is the drop target: no dimmed page, no floating drop box.
+		assert.equal(await page.locator('[data-stage-aside]').count(), 0);
+		assert.match((await page.getAttribute('#stage', 'class'))!, /\bis-lib\b/);
 
-		// Back to Visit, its empty text-and-media block (index 3), Choose…, and one click places it.
-		await page.click('#stage-aside .btn.ghost');
+		// Back to documents, Visit's empty text-and-media block (index 3), Choose…, and one click places it.
+		await toVisit(page);
 		await openBlock(page, 3);
 		await page.click(`${BLOCK} [data-ff="media"] .mdrop .btn`);
 		await page.waitForSelector(`${SIDE} [data-media-mode="pick"]`);
@@ -251,10 +262,12 @@ describe('the media field and the library (M5b Phase 3)', { skip: browserSkip },
 		await page.close();
 	});
 
-	test('the unused toggle hides the image no document uses, and the browser remembers it', async () => {
+	test('the picker’s unused toggle hides the image no document uses, and the browser remembers it', async () => {
 		const page = await open('/admin/pages/visit');
-		await page.click(`${SIDE} .lv >> nth=0`);
-		await page.click(`${SIDE} .media-row`);
+		// A gallery's Add image: images only, so the picker opens on the Images tab whatever block 3 holds by now.
+		await openBlock(page, 4);
+		await page.click(`${BLOCK} [data-ff="images"] .list-foot .linkbtn`);
+		await page.waitForSelector(`${SIDE} [data-media-mode="pick"]`);
 		const never = `${SIDE} .mtile[data-key="${NEVER}"]`;
 		const harbour = `${SIDE} .mtile[data-key="${HARBOUR}"]`;
 		await page.waitForSelector(never);
@@ -268,8 +281,9 @@ describe('the media field and the library (M5b Phase 3)', { skip: browserSkip },
 		assert.ok(memoryMedia().bucket.objects.has(NEVER));
 		await page.reload();
 		await page.waitForSelector('#stage[data-painted="true"]');
-		await page.click(`${SIDE} .lv >> nth=0`);
-		await page.click(`${SIDE} .media-row`);
+		await openBlock(page, 4);
+		await page.click(`${BLOCK} [data-ff="images"] .list-foot .linkbtn`);
+		await page.waitForSelector(`${SIDE} [data-media-mode="pick"]`);
 		await page.waitForSelector(harbour);
 		assert.equal(await page.getAttribute(`${SIDE} [data-act="lib-unused"]`, 'aria-checked'), 'false', 'remembered');
 		assert.equal(await page.isVisible(never), false);
@@ -341,23 +355,24 @@ describe('the media field and the library (M5b Phase 3)', { skip: browserSkip },
 		const page = await open('/admin/pages/visit');
 		// M6c G4: a PDF is a file the library takes now, so the refused one is an RTF.
 		const PDF = { name: 'Studio brief.rtf', mimeType: 'application/rtf', buffer: Buffer.from('{\\rtf1\\ansi Studio brief}') };
-		const note = `${SIDE} .refused .note >> text=Studio brief.rtf`;
+		const note = `${STAGE} .refused .note >> text=Studio brief.rtf`;
 		const browse = async () => {
 			if (!(await page.isVisible(`${SIDE} .media-row`))) await page.click(`${SIDE} .lv >> nth=0`);
 			await page.click(`${SIDE} .media-row`);
 			await page.waitForSelector(`${SIDE} [data-media-mode="browse"]`);
+			await page.waitForSelector(STAGE);
 		};
 		await browse();
-		await page.locator(`${SIDE} [data-lib-file]`).first().setInputFiles([PDF]);
+		await page.locator(`${STAGE} [data-lib-file]`).first().setInputFiles([PDF]);
 		await page.waitForSelector(note);
-		assert.match((await page.textContent(`${SIDE} .refused`))!, /This is a document\. The library takes images \(/);
+		assert.match((await page.textContent(`${STAGE} .refused`))!, /This is a document\. The library takes images \(/);
 		// Still in the library (another tab and back): it stays.
-		await page.click(`${SIDE} .lib-bar [role="radio"][data-v="clips"]`);
-		await page.click(`${SIDE} .lib-bar [role="radio"][data-v="images"]`);
+		await page.click(`${STAGE} [role="radio"][data-v="clips"]`);
+		await page.click(`${STAGE} [role="radio"][data-v="images"]`);
 		assert.equal(await page.locator(note).count(), 1);
 
 		// Left for the page, then a slot's Choose…: the picker doesn't carry it.
-		await page.click('#stage-aside .btn.ghost');
+		await toVisit(page);
 		await openBlock(page, 3);
 		await page.click(`${BLOCK} [data-ff="media"] .mdrop .btn, ${BLOCK} [data-ff="media"] .media .btn:has-text("Replace…")`);
 		await page.waitForSelector(`${SIDE} [data-media-mode="pick"]`);
@@ -367,12 +382,12 @@ describe('the media field and the library (M5b Phase 3)', { skip: browserSkip },
 
 		// Refused again, then the library left (Back to documents) and opened again: gone.
 		await browse();
-		await page.locator(`${SIDE} [data-lib-file]`).first().setInputFiles([PDF]);
+		await page.locator(`${STAGE} [data-lib-file]`).first().setInputFiles([PDF]);
 		await page.waitForSelector(note);
-		await page.click(`${SIDE} [data-pane-level="media"] [aria-label="Back to documents"]`);
-		await page.waitForSelector(`${SIDE} [data-pane-level="media"]`, { state: 'detached' });
+		await page.click(`${SIDE} [aria-label="Back to documents"]`);
+		await page.waitForSelector(STAGE, { state: 'detached' });
 		await browse();
-		assert.equal(await page.locator(`${SIDE} .refused`).count(), 0);
+		assert.equal(await page.locator(`${STAGE} .refused`).count(), 0);
 		await page.close();
 	});
 
@@ -387,16 +402,17 @@ describe('the media field and the library (M5b Phase 3)', { skip: browserSkip },
 		await page.click(`${SIDE} .lv >> nth=0`);
 		await page.click(`${SIDE} .media-row`);
 		await page.waitForSelector(`${SIDE} [data-media-mode="browse"]`);
-		await page.locator(`${SIDE} [data-lib-file]`).first().setInputFiles([{ name: 'Studio tour.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(2048, 7) }]);
-		await page.waitForSelector(`${SIDE} [data-lgrid="clips"] [data-upload]`);
+		await page.waitForSelector(STAGE);
+		await page.locator(`${STAGE} [data-lib-file]`).first().setInputFiles([{ name: 'Studio tour.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(2048, 7) }]);
+		await page.waitForSelector(`${STAGE} [data-lib-list="clips"] [data-upload], ${STAGE} [data-library-stage="clips"] [data-upload]`);
 		const uploadId = await eventually(() => [...mux.uploads.keys()][0], 10000, 'the direct upload');
 		assert.equal(mux.uploads.get(uploadId).new_asset_settings?.meta?.title ?? 'Studio tour.mov', 'Studio tour.mov');
 		await eventually(() => put > 0, 10000, 'the PUT to Mux');
-		await page.waitForSelector(`${SIDE} [data-upload][aria-label*="processing"]`);
+		await page.waitForSelector(`${STAGE} [data-upload][aria-label*="rocessing"]`);
 		const asset = mux.receive(uploadId);
 		mux.ready(asset);
-		await page.waitForSelector(`${SIDE} .mtile[data-clip="${asset}"]:not([disabled])`, { timeout: 15000 });
-		assert.match((await page.textContent(`${SIDE} .mtile[data-clip="${asset}"]`))!, /Just added/);
+		await page.waitForSelector(`${STAGE} .lt[data-clip="${asset}"][role="option"]`, { timeout: 15000 });
+		assert.match((await page.textContent(`${STAGE} .lt[data-clip="${asset}"]`))!, /Just added/);
 		await page.close();
 	});
 });

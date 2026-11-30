@@ -176,7 +176,7 @@ button.thumb:disabled{cursor:default}
 .lib-tools .mini-seg button{flex:none;height:calc(var(--lib-tool-h) - 4px);padding:0 var(--space-2-5)}
 .lib-tools .mini-seg .n{font-weight:var(--weight-regular);color:var(--text-subtle);font-variant-numeric:tabular-nums}
 .lib-tools .find .input{min-height:0;height:var(--lib-tool-h);padding-top:0;padding-bottom:0;font-size:var(--text-sm)}
-.lib-tools .ct-filter{height:var(--lib-tool-h)}
+.lib-tools select.input.ct-filter{min-height:0;height:var(--lib-tool-h);padding-top:0;padding-bottom:0;font-size:var(--text-sm)}
 /* The body is the drop target's frame (Decision 6): the overlay sits over it, the head stays readable */
 .lib-body{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .lib-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-3) calc(var(--lib-pad-x) - var(--lib-tile-pad) - 1px) var(--space-10);scrollbar-width:thin;scrollbar-color:var(--border-hover) transparent}
@@ -288,7 +288,7 @@ button.thumb:disabled{cursor:default}
 .sel-list .drow{min-height:34px}
 .sel-list .drow .ph{width:26px;height:26px;flex:none;border-radius:var(--radius-xs)}
 .sel-list .drow .ftype{--ftype-w:18px;--ftype-h:22px;--ftype-fold:6px;background:var(--surface)}
-.sel-list .drow .meta.used{color:var(--text-muted)}
+.sel-list .drow .meta.used{margin-top:0;color:var(--text-muted)}
 .kept{list-style:none;margin:var(--space-2) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--space-1-5)}
 .kept li{display:flex;flex-direction:column;gap:1px}
 .kept li b{font:var(--weight-semibold) var(--text-sm)/1.35 var(--font-mono);color:var(--status-warning-strong);overflow-wrap:anywhere}

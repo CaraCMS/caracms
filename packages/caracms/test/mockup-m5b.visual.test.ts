@@ -16,7 +16,8 @@ describe('the editor against the mockup', { skip: browserSkip }, () => {
 	test('every M5b state matches, or differs only as accepted', { timeout: 900000 }, async () => {
 		const results = await runMockupDiff({ group: 'M5b' });
 		assert.equal(results.length, STATES_M5B.length, 'every M5b state was compared');
-		assert.ok(results.length >= 36, `the M5b states are all there (${results.length})`);
+		// 30: the six browse states of the old library went with that screen (the library on the stage is mockup-ml.visual.test.ts).
+		assert.ok(results.length >= 30, `the M5b states are all there (${results.length})`);
 		const { text, unexplained } = report(results);
 		assert.equal(unexplained, 0, text);
 	});

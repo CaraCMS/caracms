@@ -156,14 +156,6 @@ async function harbour(ctx: Ctx) {
 	await ctx.page.waitForSelector(`${FORM} [data-ff="cover"]`);
 	await pickField(ctx.page, `${FORM} [data-ff="cover"]`);
 }
-/** Site-wide → Media: the library as its own level. */
-async function library(ctx: Ctx) {
-	await open(ctx.page, ctx.site.origin);
-	if (!(await ctx.page.isVisible(DOCS))) await ctx.page.click(`${SHOWN} .lv >> nth=0`);
-	await ctx.page.click(`${SIDE} .media-row`);
-	await ctx.page.waitForSelector(`${SIDE} [data-media-mode="browse"]`);
-	await ctx.page.waitForSelector(`${SIDE} .mtile[data-key]`);
-}
 /** Files dragged over (and, with `drop`, dropped on) an element, as the browser sends them. */
 async function dragFiles(page: Page, selector: string, files: { name: string; type: string }[], drop: boolean) {
 	await page.evaluate(
@@ -398,80 +390,8 @@ export const STATES_M5B: State[] = [
 			});
 		},
 	},
-	{ id: 'library', m5b: true, roots: EDITOR, ours: library },
-	{
-		id: 'library-clips',
-		m5b: true,
-		roots: EDITOR,
-		ours: async (ctx) => {
-			const mux = memoryMedia().mux;
-			mux.seedClip({ playbackId: 'stairs0processing', title: 'Quay stairs.mov', mp4: 'preparing', status: 'preparing', createdAt: '2026-10-16T14:06:00Z' });
-			mux.seedClip({ playbackId: 'signs0timelapse', title: 'Window signs, timelapse.mp4', duration: 38, w: 1080, h: 1350, createdAt: '2026-10-03T18:20:00Z' });
-			mux.seedClip({ playbackId: null, status: 'errored', mp4: 'none', title: 'Opening night.mp4', createdAt: '2026-10-02T22:41:00Z', error: { type: 'invalid_input', messages: ['no video track'] } });
-			// A clip on its way to Mux: the PUT never finishes.
-			await ctx.page.route('https://mux.test/upload/**', () => new Promise(() => {}));
-			await library(ctx);
-			await ctx.page.click(`${SIDE} .mini-seg [role="radio"][data-v="clips"]`);
-			await ctx.page.waitForSelector(`${SIDE} [data-lgrid="clips"] .mtile`);
-			await ctx.page.locator(`${SIDE} [data-lib-file]`).first().setInputFiles([{ name: 'Studio tour.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(2048, 7) }]);
-			await ctx.page.waitForSelector(`${SIDE} [data-lgrid="clips"] [data-upload]`);
-		},
-	},
-	{
-		id: 'library-upload',
-		m5b: true,
-		roots: EDITOR,
-		ours: async (ctx) => {
-			// Three images on their way, one just added, and two files refused with their sentences.
-			await holdUploads(ctx.page, (name) => /\.(rtf|dat)$|bench-detail/.test(name));
-			await library(ctx);
-			const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000002000000020802000000fdd49a730000000c4944415408d763f8cfc0f01f0005fe02fea7d6a4b60000000049454e44ae426082', 'hex');
-			await ctx.page.locator(`${SIDE} [data-lib-file]`).first().setInputFiles([
-				{ name: 'bench-detail.png', mimeType: 'image/png', buffer: png },
-				// M6c G4: a PDF is a file the library takes now, so the refused one is an RTF.
-				{ name: 'Rate card 2026.rtf', mimeType: 'application/rtf', buffer: Buffer.from('{\\rtf1\\ansi Rate card 2026}') },
-				{ name: 'scan-0042.dat', mimeType: 'application/octet-stream', buffer: Buffer.alloc(64, 3) },
-				{ name: 'IMG_4519.HEIC', mimeType: 'image/heic', buffer: Buffer.alloc(64, 1) },
-				{ name: 'IMG_4518.HEIC', mimeType: 'image/heic', buffer: Buffer.alloc(64, 2) },
-				{ name: 'shopfront-night.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(64, 4) },
-			]);
-			await ctx.page.waitForSelector(`${SIDE} .refused`);
-			await eventually(async () => (await ctx.page.locator(`${SIDE} .refused [role], ${SIDE} .refused > *`).count()) >= 2, 10_000, 'two refusals');
-			await ctx.page.locator(`${SIDE} .mtile[data-key]`, { hasText: 'bench-detail.png' }).waitFor();
-		},
-	},
-	{
-		id: 'library-image',
-		m5b: true,
-		roots: EDITOR,
-		ours: async (ctx) => {
-			await library(ctx);
-			await ctx.page.click(`${SIDE} .mtile[data-key="${LIB.harbour}"]`);
-			await ctx.page.waitForSelector(`${SIDE} [data-media-item]`);
-		},
-	},
-	{
-		id: 'library-unused',
-		m5b: true,
-		roots: EDITOR,
-		ours: async (ctx) => {
-			await library(ctx);
-			await ctx.page.click(`${SIDE} [data-act="lib-unused"]`);
-			await ctx.page.waitForSelector(`${SIDE} [data-act="lib-unused"][aria-checked="false"]`);
-		},
-	},
-	{
-		id: 'library-empty',
-		m5b: true,
-		roots: EDITOR,
-		ours: async (ctx) => {
-			memoryMedia().reset();
-			await open(ctx.page, ctx.site.origin);
-			await ctx.page.click(`${SHOWN} .lv >> nth=0`);
-			await ctx.page.click(`${SIDE} .media-row`);
-			await ctx.page.waitForSelector(`${SIDE} [data-library-empty]`);
-		},
-	},
+	// The browse states of the old library (library, library-clips, library-upload, library-image, library-unused, library-empty)
+	// are gone with the screen they described: the library on the stage is compared against media-library.html (mockup-diff-ml.ts).
 	{
 		id: 'library-pick',
 		m5b: true,
@@ -609,7 +529,7 @@ export const ALLOW_M5B: Allow[] = [
 	{ state: /^settings-brand$/, root: 'side', key: /^\(root\) > div\.trail > button\.lv$/, kind: 'style', prop: /^(background-color|margin-(left|right))$/, reason: "edit in context, Decision 8: over a page, the page's tab stacks above Site Settings' head (edit-in-context.html#settings-top: CaraCMS, then Home · Blocks), so the trail has a second, inner tab" },
 	{ state: /^case-cards$/, root: 'side', key: /^\(root\) > div\.side-body > div\.reads$/, kind: 'extra', reason: "edit in context, Decision 12: a block whose render read a collection shows 'Shows entries from Case studies (n) · Open' on its level (edit-in-context.html#cases-block); the earlier mockups don't have the row" },
 	// ── M6c (after M5b's mockups): the library's Images / Clips / Files switch (mockup m6c-downloads-grid.html → #library-files) ──
-	{ state: /^library(-clips|-upload|-unused|-pick|-pick-images)?$/, key: /lib-bar > button\.sm\.switch( > span( > span\.n)?)?$/, kind: 'style', prop: /^white-space$/, mock: /^normal$/, ours: /^nowrap$/, reason: "M6c (m6c mockup #library-files): with a third tab (Files), the switch's buttons and their counts don't wrap (white-space: nowrap), where M5b's two-tab mockup lets them" },
+	{ state: /^library(-pick|-pick-images)?$/, key: /lib-bar > button\.sm\.switch( > span( > span\.n)?)?$/, kind: 'style', prop: /^white-space$/, mock: /^normal$/, ours: /^nowrap$/, reason: "M6c (m6c mockup #library-files): with a third tab (Files), the switch's buttons and their counts don't wrap (white-space: nowrap), where M5b's two-tab mockup lets them" },
 	{ state: /^settings-(public|self|brand)$/, key: /side-body > section\.set-sec > p\.field-(help|hint)$/, kind: 'extra', reason: "pre-M7 item 8: Site Settings' Redirects section (after the mockups), empty in the fixture: its line and the applies-once-published hint" },
 	// ── As in M3's, M4's and M5a's states, for the same reasons ──
 	{ key: /\.(av|dot|pub|me|avs|lock|who)\b/, state: /^(?!publish-alt|fix-alt-locked)/, reason: M4 },
@@ -643,8 +563,6 @@ export const ALLOW_M5B: Allow[] = [
 	{ state: /^media-unset$/, root: 'bar', key: /logo-slot > (svg|span\.logo-mono)$/, reason: "with media not set up there's no signed URL for the logo, so the bar shows the brand's initial (M2 Decision 5, Decision 11's neutral fallback); the mockup keeps its logo" },
 	{ state: /^library-pick-images$/, key: /^\(root\) > div\.side-body > div$/, kind: 'extra', reason: "Resolved decisions (Phase 3): a gallery's Add image takes several (Decision 7), which the mockup doesn't draw, so the picker checks each tile picked and adds Done with a line saying they're added in order" },
 	{ state: /^library-picked-alt$/, key: /div\.media-txt > small(\.fp-on| > svg\.i\.i-xs)$/, reason: 'Resolved decisions (Exit walk, 2026-10-16): a picked image brings its focal point along with its alt text (Decision 7 amended), and the shopfront\'s cover has one, so the card says "Focal point set" where the mockup, drawn before, shows "No focal point" with its icon' },
-	{ state: /^library-image$/, root: 'side', key: /^\(root\) > div\.side-body > div\.file-acts($| > )/, kind: 'extra', reason: "Replace… on an image (9295752, after the mockups): the image level takes the file level's Replace… row (M6c Decision 9), which no mockup state draws" },
-	{ state: /^library-image$/, key: /div\.uses > button\.drow > span\.meta$/, kind: 'missing', reason: 'Resolved decisions (Phase 3): "Used on" names the documents, not the slots, since the library\'s usedIn gives documents' },
 	{ state: /^settings-brand$/, key: /div\.eds > div\.ed$/, kind: 'style', prop: /^border-top-(width|style)$/, reason: `${SAMPLE}: the rule is between rows, and the demo's editors list has one person (as in M5a's settings states)` },
 	// High-street coffee roaster (a case study), as in M5a's case states.
 	{ state: /^(alt-missing|media-only|case-cover)$/, key: /div\.prose\.rt > (h3|h2 > br|p > strong)$|div\.refs > div\.ref > span\.yr$/, reason: HARBOUR_SAMPLE },

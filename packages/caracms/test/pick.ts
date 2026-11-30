@@ -249,12 +249,13 @@ const AREAS: Area[] = [
 			'components/media-props.ts',
 		],
 		tests: [
-			'media-*.browser.test.ts',
+			'media-*.browser.test.ts', // the library on the stage and Delete: media-library.browser.test.ts
 			'media-delete-*.test.ts', // Delete's server tests (unit: run by test:unit; the picker only runs browser and visual files)
 			'alt-from.browser.test.ts',
 			'files.browser.test.ts',
 			'grid.browser.test.ts',
 			'mockup-m5b.visual.test.ts',
+			'mockup-ml.visual.test.ts', // the library on the stage against media-library.html
 		],
 	},
 	{

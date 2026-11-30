@@ -36,6 +36,8 @@ const FILE = 'content/pages/about.json';
 const DOC = '[data-pane-level="document"]';
 const BLOCK = '[data-pane-level="block"]';
 const SIDE = '#side';
+/** The library on the stage (media library Decision 1). */
+const STAGE = '[data-library-stage]';
 
 const pdf = (tag: string) => Buffer.from(`%PDF-1.7\n%${tag}\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n`);
 /** A .docx's bytes: a zip holding [Content_Types].xml and a word/ part (stored, no CRCs: the sniffer reads the directory). */
@@ -102,6 +104,7 @@ async function library(page: Page) {
 	await page.click(`${SIDE} .lv >> nth=0`);
 	await page.click(`${SIDE} .media-row`);
 	await page.waitForSelector(`${SIDE} [data-media-mode="browse"]`);
+	await page.waitForSelector(STAGE);
 }
 
 describe('files in the library and in links (M6c G4)', { skip: browserSkip }, () => {
@@ -122,23 +125,25 @@ describe('files in the library and in links (M6c G4)', { skip: browserSkip }, ()
 	test('Acceptance 13: a PDF and a .docx uploaded in the library show on Files with type, name and size; a file’s level gives its address', async () => {
 		const page = await open('/admin/pages/about');
 		await library(page);
-		await page.locator(`${SIDE} [data-lib-file]`).first().setInputFiles([
+		await page.locator(`${STAGE} [data-lib-file]`).first().setInputFiles([
 			{ name: 'Rule Book.pdf', mimeType: 'application/pdf', buffer: RULES },
 			{ name: 'Brief.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: BRIEF },
 		]);
 		// A file uploaded from Images switches the library to Files.
-		await page.waitForSelector(`${SIDE} .lib-bar [data-v="files"][aria-checked="true"]`);
-		await page.waitForSelector(`${SIDE} .flist .frow[data-file="${RULES_KEY}"]`);
-		await page.waitForSelector(`${SIDE} .flist .frow[data-file="${BRIEF_KEY}"]`);
-		const row = (await page.textContent(`${SIDE} .frow[data-file="${RULES_KEY}"]`))!;
+		await page.waitForSelector(`${STAGE} [data-v="files"][aria-checked="true"]`);
+		await page.waitForSelector(`${STAGE} .lf[data-id="${RULES_KEY}"]`);
+		await page.waitForSelector(`${STAGE} .lf[data-id="${BRIEF_KEY}"]`);
+		// The row: name, type, size, date, used (the stage's columns), and the Just added mark.
+		const row = (await page.textContent(`${STAGE} .lf[data-id="${RULES_KEY}"]`))!;
 		assert.match(row, /Rule Book\.pdf/);
-		assert.match(row, /PDF · \d+ bytes · .* · Just uploaded/);
-		assert.match((await page.textContent(`${SIDE} .frow[data-file="${BRIEF_KEY}"]`))!, /Brief\.docx.*Word/);
-		await page.click(`${SIDE} .frow[data-file="${RULES_KEY}"]`);
+		assert.match(row, /Just added/);
+		assert.match(row, /PDF/);
+		assert.match(row, /\d+ bytes/);
+		assert.match((await page.textContent(`${STAGE} .lf[data-id="${BRIEF_KEY}"]`))!, /Brief\.docx.*Word/);
+		await page.click(`${STAGE} .lf[data-id="${RULES_KEY}"]`);
 		await page.waitForSelector(`${SIDE} [data-file-level]`);
 		assert.equal((await page.textContent(`${SIDE} [data-file-address]`))!.trim(), fileAddress(RULES_KEY));
 		assert.match((await page.textContent(`${SIDE} [data-file-level]`))!, /Nothing links to it/);
-		await page.waitForSelector('[data-file-stage] .ftype.lg');
 		await page.close();
 	});
 
@@ -197,8 +202,8 @@ describe('files in the library and in links (M6c G4)', { skip: browserSkip }, ()
 	test('Acceptance 15: Replace… the PDF: both links move to the new file, ?download kept; the old file stays', async () => {
 		const page = await open('/admin/pages/about');
 		await library(page);
-		await page.click(`${SIDE} .lib-bar [data-v="files"]`);
-		await page.click(`${SIDE} .frow[data-file="${RULES_KEY}"]`);
+		await page.click(`${STAGE} [data-v="files"]`);
+		await page.click(`${STAGE} .lf[data-id="${RULES_KEY}"]`);
 		await page.waitForSelector(`${SIDE} [data-file-level]`);
 		await eventually(async () => /Linked from 1/.test((await page.textContent(`${SIDE} [data-file-level]`)) ?? ''), 10000, 'Linked from 1');
 		await page.click(`${SIDE} [data-act="file-replace"]`);
@@ -218,8 +223,8 @@ describe('files in the library and in links (M6c G4)', { skip: browserSkip }, ()
 	test('Decision 9: re-uploading the old file itself is refused; a file already in the library (not the old one) can replace it', async () => {
 		const page = await open('/admin/pages/about');
 		await library(page);
-		await page.click(`${SIDE} .lib-bar [data-v="files"]`);
-		await page.click(`${SIDE} .frow[data-file="${RULES_V2_KEY}"]`);
+		await page.click(`${STAGE} [data-v="files"]`);
+		await page.click(`${STAGE} .lf[data-id="${RULES_V2_KEY}"]`);
 		await page.waitForSelector(`${SIDE} [data-file-level]`);
 		await eventually(async () => /Linked from 1/.test((await page.textContent(`${SIDE} [data-file-level]`)) ?? ''), 10000, 'Linked from 1');
 		await page.click(`${SIDE} [data-act="file-replace"]`);
@@ -255,8 +260,8 @@ describe('files in the library and in links (M6c G4)', { skip: browserSkip }, ()
 		await page.waitForSelector('[data-keep="offline"]', { timeout: 15000 }); // the bar can't keep it
 
 		await library(page);
-		await page.click(`${SIDE} .lib-bar [data-v="files"]`);
-		await page.click(`${SIDE} .frow[data-file="${RULES_KEY}"]`);
+		await page.click(`${STAGE} [data-v="files"]`);
+		await page.click(`${STAGE} .lf[data-id="${RULES_KEY}"]`);
 		await page.waitForSelector(`${SIDE} [data-file-level]`);
 		await eventually(async () => /Linked from 1/.test((await page.textContent(`${SIDE} [data-file-level]`)) ?? ''), 10000, 'Linked from 1');
 		await page.click(`${SIDE} [data-act="file-replace"]`);

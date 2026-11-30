@@ -25,8 +25,10 @@
  *   bucket and can't see the editors' drafts, so there it refuses. **The server decides what
  *   is unused, afresh on every request, and it fails closed**: each key must be an upload's
  *   own shape, and unused both in the store's content (the drafts with autosaves) and in
- *   the published copy (`store.published()`), each read strictly (`usesForDelete`). If
- *   either can't be read for certain, nothing is removed. Each key is judged on its own;
+ *   the published copy (`store.published()`, asked first: it refreshes live mode's copy of
+ *   `drafts`, which the drafts are then read from), each read strictly (`usesForDelete`). If
+ *   either can't be read for certain, nothing is removed; in live mode that includes no
+ *   published copy at all. Each key is judged on its own;
  *   one log line says who asked and what went.
  */
 import type { ResolvedSite } from '../../../config.ts';
@@ -217,9 +219,13 @@ export async function handleMedia(request: Request, ctx: MediaContext): Promise<
 			let drafts: MediaUses;
 			let published: MediaUses | null;
 			try {
-				drafts = await usesForDelete(ctx.site, await ctx.store.source(), 'drafts');
+				// The published copy first: in live mode it brings this process's copy of `drafts` up to
+				// GitHub's (a use another process committed), so the drafts are then read from that.
 				const main = await ctx.store.published();
+				// Only the local store has no published copy; in live mode a null is a check that didn't happen.
+				if (!main && ctx.mode === 'live') throw new PublishedUnknown('the store has no published copy');
 				published = main ? await usesForDelete(ctx.site, main, 'published') : null;
+				drafts = await usesForDelete(ctx.site, await ctx.store.source(), 'drafts');
 			} catch (error) {
 				if (!(error instanceof UsesUnknown) && !(error instanceof PublishedUnknown)) throw error;
 				log(`[caracms] media delete by ${who}: refused, nothing removed: ${error.message}`);

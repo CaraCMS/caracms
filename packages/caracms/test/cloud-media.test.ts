@@ -536,7 +536,11 @@ describe('the upload route on a cloud site', () => {
 		await ensureCloudSettings(ENV);
 		const person = { email: 'aoife@example.com', name: 'Aoife' };
 		const logged: string[] = [];
-		const live = (): MediaContext => ({ ...ctx((l) => logged.push(l)), mode: 'live', person });
+		// Live mode needs a published copy (a null is a refusal there): the site's own files stand in for `main`.
+		const live = (): MediaContext => {
+			const base = ctx((l) => logged.push(l));
+			return { ...base, mode: 'live', person, store: { ...base.store, published: () => base.store.source() } };
+		};
 		const post = (keys: string[]) => new Request('http://site.test/_caracms/media/delete', { method: 'POST', headers: { origin: 'http://site.test', 'content-type': 'application/json' }, body: JSON.stringify({ keys }) });
 		const K1 = 'uploads/111111111111/harbour.jpg';
 		const K2 = 'uploads/222222222222/kiln.png';

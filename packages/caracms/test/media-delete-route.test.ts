@@ -416,6 +416,8 @@ describe('where things are used cannot be known: nothing is removed (check 22b, 
 		return { ...base, published, ...(source ? { source } : {}) };
 	};
 	const ctx = (store: DraftsStore) => local({ mode: 'live', person: aoife, store });
+	/** A readable published copy with nothing in it. */
+	const emptyMain = async () => filesSource(root, () => new Map());
 	const refused = async (store: DraftsStore) => {
 		seedAll();
 		mem.bucket.calls.length = 0;
@@ -438,13 +440,13 @@ describe('where things are used cannot be known: nothing is removed (check 22b, 
 
 	test('a document on the drafts side is not JSON', async () => {
 		const broken = filesSource(root, () => new Map([['content/pages/broken.json', '{"title": ']]));
-		await refused(storeWith(async () => null, async () => broken));
+		await refused(storeWith(emptyMain, async () => broken));
 	});
 
 	test('a document that cannot be read on either side', async () => {
 		const unreadable = { ...filesSource(root, () => new Map([['content/pages/gone.json', '{}']])), readText: async () => Promise.reject(new Error('EIO')) };
 		await refused(storeWith(async () => unreadable as never));
-		await refused(storeWith(async () => null, async () => unreadable as never));
+		await refused(storeWith(emptyMain, async () => unreadable as never));
 	});
 
 	test('a source whose folder cannot be listed', async () => {
@@ -452,9 +454,21 @@ describe('where things are used cannot be known: nothing is removed (check 22b, 
 		await refused(storeWith(async () => broken as never));
 	});
 
-	test('with published null (local) and everything readable, the same request goes through', async () => {
+	test('in live mode, no published copy at all (null): refused', async () => {
+		await refused(storeWith(async () => null));
+	});
+
+	test('in local mode, published null (the local store has none) and everything readable: the same request goes through', async () => {
 		seedAll();
-		const r = await call<DeleteAnswer>(deleteRequest([C, D]), ctx(storeWith(async () => null)));
+		const r = await call<DeleteAnswer>(deleteRequest([C, D]), local({ store: storeWith(async () => null) }));
+		assert.equal(r.status, 200, JSON.stringify(r.body));
+		assert.deepEqual([...r.body.deleted].sort(), [C, D]);
+	});
+
+	test('in live mode, a readable published copy and readable drafts: the same request goes through', async () => {
+		seedAll();
+		const r = await call<DeleteAnswer>(deleteRequest([C, D]), ctx(storeWith(emptyMain)));
+		assert.equal(r.status, 200, JSON.stringify(r.body));
 		assert.deepEqual([...r.body.deleted].sort(), [C, D]);
 	});
 
@@ -496,8 +510,11 @@ describe('one log line per delete (check 34a)', () => {
 
 	test('live mode names the signed-in address; two requests leave two lines', async () => {
 		seedAll();
-		await call(deleteRequest([D]), local({ mode: 'live', person: aoife }));
-		await call(deleteRequest(['uploads/../x']), local({ mode: 'live', person: aoife }));
+		// Live mode needs a published copy: the site's own files stand in for `main`.
+		const base = localDraftsStore(site);
+		const store: DraftsStore = { ...base, published: () => base.source() };
+		await call(deleteRequest([D]), local({ mode: 'live', person: aoife, store }));
+		await call(deleteRequest(['uploads/../x']), local({ mode: 'live', person: aoife, store }));
 		const lines = deleteLines(log);
 		assert.equal(lines.length, 2);
 		assert.equal(lines[0], `[caracms] media delete by aoife@example.com: deleted ${D}`);

@@ -95,7 +95,7 @@ export async function mediaUses(store: DraftsStore, site: Pick<ResolvedSite, 'ro
 const emptyUses = (): MediaUses => ({ images: new Map(), clips: new Map(), files: new Map() });
 
 /** One document's images, clips and file links, added to `uses`. */
-function addUses(uses: MediaUses, site: Pick<ResolvedSite, 'collections' | 'blocks'>, use: MediaUse, text: string, raw: unknown): void {
+function addUses(uses: MediaUses, site: Pick<ResolvedSite, 'collections' | 'blocks'>, use: MediaUse, text: string, raw: unknown, tooDeep?: () => void): void {
 	const { images, clips, files } = uses;
 	const collection = site.collections[use.collection];
 	if (collection) {
@@ -119,17 +119,14 @@ function addUses(uses: MediaUses, site: Pick<ResolvedSite, 'collections' | 'bloc
 			const alt = typeof value.alt === 'string' ? value.alt.trim() : '';
 			if (found.alt === null && alt && value.decorative !== true) found.alt = alt;
 			found.focal ??= parseFocal(value.focal) ?? null;
-			return true;
 		}
 		if (isClipValue(value)) {
 			const playbackId = value.video.trim();
 			let found = clips.get(playbackId);
 			if (!found) clips.set(playbackId, (found = []));
 			add(found);
-			return true;
 		}
-		return false;
-	});
+	}, tooDeep);
 }
 
 /** Where things are used couldn't be worked out for certain, so nothing may be deleted (media library Decision 12: it fails closed). */
@@ -178,22 +175,32 @@ export async function usesForDelete(site: Pick<ResolvedSite, 'root' | 'collectio
 			} catch {
 				throw new UsesUnknown(`${side}: ${collection.name}/${path} isn't readable JSON`);
 			}
-			addUses(uses, site, { collection: collection.name, path, title: labels.get(`${collection.name}\n${path}`) ?? path }, text, raw);
+			addUses(uses, site, { collection: collection.name, path, title: labels.get(`${collection.name}\n${path}`) ?? path }, text, raw, () => {
+				throw new UsesUnknown(`${side}: ${collection.name}/${path} is nested too deeply to read whole`);
+			});
 		}
 	}
 	return uses;
 }
 
-/** Every object and array in `value`, depth first in document order; `visit` returning true stops the descent there. */
-function walk(value: unknown, visit: (value: Record<string, unknown>) => boolean, depth = 0): void {
-	if (depth > 64 || !value || typeof value !== 'object') return;
+/**
+ * Every object in `value`, depth first in document order (an object before what's inside it).
+ * The descent never stops at an image- or clip-shaped object: `key` and `video` aren't
+ * reserved field names, so a document's own `key` or `video` text field makes the document
+ * itself look like one, and the pictures beside and under it still count (media library
+ * Decision 12).
+ */
+function walk(value: unknown, visit: (value: Record<string, unknown>) => void, tooDeep?: () => void, depth = 0): void {
+	if (!value || typeof value !== 'object') return;
+	// Past 64 levels the walk gives up; the strict reading is told, so it can refuse rather than miss a picture.
+	if (depth > 64) return tooDeep?.();
 	if (Array.isArray(value)) {
-		for (const item of value) walk(item, visit, depth + 1);
+		for (const item of value) walk(item, visit, tooDeep, depth + 1);
 		return;
 	}
 	const object = value as Record<string, unknown>;
-	if (visit(object)) return;
-	for (const child of Object.values(object)) walk(child, visit, depth + 1);
+	visit(object);
+	for (const child of Object.values(object)) walk(child, visit, tooDeep, depth + 1);
 }
 
 /** The bucket's listing and metadata, cached as Decision 7 says. One per bucket, per process. */

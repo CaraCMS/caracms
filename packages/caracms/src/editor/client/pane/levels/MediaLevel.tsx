@@ -621,6 +621,32 @@ function ItemBody(props: {
 	const documents = useStore(editor.documents);
 	const del = useDeleteBlock(x);
 	const bytes = 'key' in x ? fileSize(x.bytes) : '';
+	// The mockup's order: an image lists Size, Uploaded, Key; a clip Uploaded, Size, Playback ID.
+	const uploadedRows = (
+		<>
+			<dt>Uploaded</dt>
+			<dd>
+				{uploadedAt ? when(uploadedAt, zone, new Date().toISOString()) : 'Not known'}
+				{'key' in x && x.by && x.by !== 'setup' ? ` by ${x.by}` : ''}
+			</dd>
+		</>
+	);
+	const sizeRows =
+		size || bytes ? (
+			<>
+				<dt>Size</dt>
+				{'key' in x ? (
+					<dd data-media-size="">
+						{[size, bytes].filter(Boolean).join(' · ')}
+						<span className="kv-note">Original kept. {ORIGINALS_LINE}</span>
+					</dd>
+				) : (
+					<dd>
+						{size} pixels, {fmtDur(x.duration)}
+					</dd>
+				)}
+			</>
+		) : null;
 	return (
 		<>
 			<Trail>
@@ -636,26 +662,8 @@ function ItemBody(props: {
 					</span>
 				</div>
 				<dl className="kv">
-					<dt>Uploaded</dt>
-					<dd>
-						{uploadedAt ? when(uploadedAt, zone, new Date().toISOString()) : 'Not known'}
-						{'key' in x && x.by && x.by !== 'setup' ? ` by ${x.by}` : ''}
-					</dd>
-					{size || bytes ? (
-						<>
-							<dt>Size</dt>
-							{'key' in x ? (
-								<dd data-media-size="">
-									{[size, bytes].filter(Boolean).join(' · ')}
-									<span className="kv-note">Original kept. {ORIGINALS_LINE}</span>
-								</dd>
-							) : (
-								<dd>
-									{size} pixels, {fmtDur(x.duration)}
-								</dd>
-							)}
-						</>
-					) : null}
+					{'key' in x ? sizeRows : uploadedRows}
+					{'key' in x ? uploadedRows : sizeRows}
 					<dt>{clip ? 'Playback ID' : 'Key'}</dt>
 					<dd>
 						<span className="mono">{'key' in x ? x.key : (x.playbackId ?? '')}</span>
@@ -674,13 +682,21 @@ function ItemBody(props: {
 				<p className="sec-h">{uses.length ? `Used on ${uses.length}` : 'Not used anywhere'}</p>
 				{uses.length ? (
 					<div className="uses">
-						{uses.map((u) => (
-							<button key={`${u.collection}/${u.path}`} type="button" className="drow" data-use={`${u.collection}/${u.path}`} onClick={() => void editor.openDocument({ collection: u.collection, path: u.path })}>
-								<Icon name={iconOf(u.collection)} />
-								<span className="nm">{documents.find((d) => d.collection === u.collection && d.path === u.path)?.label ?? u.title}</span>
-								<Icon name="chev-r" size="sm" />
-							</button>
-						))}
+						{uses.map((u) => {
+							const doc = documents.find((d) => d.collection === u.collection && d.path === u.path);
+							return (
+								<button key={`${u.collection}/${u.path}`} type="button" className="drow" data-use={`${u.collection}/${u.path}`} onClick={() => void editor.openDocument({ collection: u.collection, path: u.path })}>
+									<Icon name={iconOf(u.collection)} />
+									<span className="nm">{doc?.label ?? u.title}</span>
+									{doc?.url ? (
+										<span className="meta">
+											<span className="mono">{doc.url}</span>
+										</span>
+									) : null}
+									<Icon name="chev-r" size="sm" />
+								</button>
+							);
+						})}
 					</div>
 				) : (
 					<p className="field-help">Not used anywhere.</p>

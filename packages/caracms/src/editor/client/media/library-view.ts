@@ -5,6 +5,8 @@
  * - **Find** narrows by name, case-insensitively; nothing is fetched.
  * - **Show** is All, Used or Unused. What this tab uploaded since the library opened
  *   (`fresh`) is never hidden by it, and sits first whatever the order; find does narrow it.
+ *   What a bulk delete kept (`held`, while its result note is up) is never hidden by it either,
+ *   but keeps its place in the order; find narrows it too.
  * - **Order**: Newest keeps the listing's own order (the server's, newest first); Name is
  *   case-insensitive, with numbers in order (`photo-2` before `photo-10`); Largest is by
  *   bytes, biggest first, unknown sizes last. A clip has no byte size, so no Largest.
@@ -33,15 +35,17 @@ export interface LibNarrow {
 	order: LibOrder;
 	show: LibShow;
 	fresh: ReadonlySet<string>;
+	/** Kept by the last bulk delete (its result note is showing): shown under any Show filter, in the order's own place. */
+	held?: ReadonlySet<string>;
 }
 
-export function shownItems<T extends LibItem>(list: readonly T[], tab: LibTab, { q, order, show, fresh }: LibNarrow): T[] {
+export function shownItems<T extends LibItem>(list: readonly T[], tab: LibTab, { q, order, show, fresh, held }: LibNarrow): T[] {
 	const text = q.trim().toLowerCase();
 	const found = text ? list.filter((x) => itemName(x).toLowerCase().includes(text)) : [...list];
 	const pinned = found.filter((x) => fresh.has(itemId(x)));
 	// A clip still processing shows under any filter: it can't be used yet, and it mustn't vanish.
 	let rest = found.filter((x) => !fresh.has(itemId(x)));
-	if (show !== 'all') rest = rest.filter((x) => !isReady(x) || isUsed(x) === (show === 'used'));
+	if (show !== 'all') rest = rest.filter((x) => !isReady(x) || held?.has(itemId(x)) || isUsed(x) === (show === 'used'));
 	const by = orderFor(tab, order);
 	if (by === 'name') rest = [...rest].sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true }));
 	else if (by === 'big') rest = [...rest].sort((a, b) => (itemBytes(b) ?? -1) - (itemBytes(a) ?? -1));

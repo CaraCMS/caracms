@@ -251,6 +251,12 @@ interface SinceMain {
 	/** M5a: those of `files` that `main` doesn't have (new on `drafts`, or made and removed again). */
 	absent: Set<string>;
 	/**
+	 * The compare couldn't list its files (GitHub's cap), so `files` is every file in the copy
+	 * instead: a file deleted on `drafts` and still on `main` isn't in it. `mainFiles` then
+	 * reads `main` whole.
+	 */
+	fallback?: boolean;
+	/**
 	 * `main`'s text for files this server's own commits took away from it (null: `main` hasn't
 	 * the file), learned without asking GitHub: a file not in `files` is the same on both, so its
 	 * text just before that commit is `main`'s. A later commit that puts that text back takes the
@@ -710,15 +716,21 @@ export class LiveGit {
 	 * before a media delete. The copy, with `main`'s own text laid over each file that
 	 * differs (`SinceMain.files`, removed ones included) and each of `also` (the files with
 	 * an autosave); everything else is the same on both sides. One read of the heads and one
-	 * of the files.
+	 * of the files. When the compare couldn't list its files (`SinceMain.fallback`), `main`
+	 * is read whole instead: the fallback list is the copy's files, which leaves out one
+	 * deleted on `drafts` and still on `main`.
+	 *
+	 * **It also brings the copy up to `drafts`**: the heads it reads must show `drafts` at the
+	 * copy's head, or it forces the check and goes round, so a use another process committed
+	 * to `drafts` inside the check's throttle is in the copy when the caller reads it next.
 	 *
 	 * **It fails closed: `PublishedUnknown` whenever that can't be said for certain.** No
 	 * compare with `main` (it asks for one first), a compare that isn't of the copy, or a
-	 * `main` that has moved since the compare. The next check learns the new one.
+	 * `main` or `drafts` still moving on the second go.
 	 */
 	async mainFiles(also: readonly string[]): Promise<ReadonlyMap<string, string>> {
 		for (let attempt = 1; ; attempt++) {
-			// Throttled as ever; the second go forces it, to learn a `main` that moved under the first.
+			// Throttled as ever; the second go forces it, to learn a `main` or `drafts` that moved under the first.
 			await this.check({ force: attempt > 1 }).catch((error) => {
 				throw new PublishedUnknown(`the check against main failed (${error instanceof Error ? error.message : String(error)})`);
 			});
@@ -729,17 +741,33 @@ export class LiveGit {
 			const copy = new Map(this.copyFiles);
 			const differing = [...since.files].filter((p) => this.inScope(p)).map(this.toSite);
 			const files = [...new Set([...differing, ...also])].filter((f) => this.inScope(this.toRepo(f)));
-			let read: (string | null)[];
-			let main: string;
+			const unread = (error: unknown) => new PublishedUnknown(`main couldn't be read (${error instanceof Error ? error.message : String(error)})`);
+			let heads: Heads;
 			try {
-				main = (await this.backend.readHeads()).main.commit;
+				heads = await this.backend.readHeads();
+			} catch (error) {
+				throw unread(error);
+			}
+			const moved = heads.main.commit !== since.main ? 'main has moved since the compare' : heads.drafts.commit !== since.drafts ? 'drafts has moved past the copy' : null;
+			if (moved) {
+				if (attempt >= 2) throw new PublishedUnknown(moved);
+				continue;
+			}
+			const main = heads.main.commit;
+			if (since.fallback) {
+				let whole: Map<string, string>;
+				try {
+					whole = await this.backend.readArchive(main, (p) => this.inScope(p));
+				} catch (error) {
+					throw unread(error);
+				}
+				return new Map([...whole].map(([p, t]) => [this.toSite(p), t]));
+			}
+			let read: (string | null)[];
+			try {
 				read = files.length > 0 ? await this.backend.readFiles(files.map((f) => ({ commit: main, path: this.toRepo(f) }))) : [];
 			} catch (error) {
-				throw new PublishedUnknown(`main couldn't be read (${error instanceof Error ? error.message : String(error)})`);
-			}
-			if (main !== since.main) {
-				if (attempt >= 2) throw new PublishedUnknown('main has moved since the compare');
-				continue;
+				throw unread(error);
 			}
 			files.forEach((file, i) => {
 				const text = read[i] ?? null;
@@ -883,6 +911,7 @@ export class LiveGit {
 			files: new Set((cmp.files ?? this.diffCopyFallback()).map((f) => (typeof f === 'string' ? f : f.path))),
 			// Added on drafts: main doesn't have it. (With too many files to list, none is known to be missing.)
 			absent: new Set((cmp.files ?? []).filter((f) => f.status === 'added').map((f) => f.path)),
+			...(cmp.files === null ? { fallback: true } : {}),
 		};
 	}
 

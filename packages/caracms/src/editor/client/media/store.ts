@@ -282,6 +282,8 @@ export function mediaFor(editor: Editor): MediaLibrary {
 	};
 
 	let imagesInFlight: Promise<void> | null = null;
+	/** Keys a delete took that no listing started after it has confirmed yet (see reloadAfterDelete). */
+	const deletedKeys = new Set<string>();
 	async function loadImages(): Promise<void> {
 		if (imagesInFlight) return imagesInFlight;
 		imagesInFlight = (async () => {
@@ -374,11 +376,13 @@ export function mediaFor(editor: Editor): MediaLibrary {
 
 	const tabOf = (): LibTab => editor.view.get().media?.tab ?? 'images';
 	const listOf = (tab: LibTab): LibItem[] => (tab === 'images' ? images.get().list : tab === 'clips' ? clips.get().list : files.get().list) ?? [];
-	const shown = (tab: LibTab): LibItem[] => {
+	/** What the last bulk delete kept, while its result note is up: not hidden by the Show filter. */
+	const heldKeys = (result: DeleteOutcome | null): ReadonlySet<string> => new Set((result?.kept ?? []).map((k) => k.key));
+	const shown = (tab: LibTab, result: DeleteOutcome | null = lib.get().result): LibItem[] => {
 		const { q, order, show } = lib.get();
-		return shownItems(listOf(tab), tab, { q, order, show, fresh: libFresh.get() });
+		return shownItems(listOf(tab), tab, { q, order, show, fresh: libFresh.get(), held: heldKeys(result) });
 	};
-	const selectable = () => shown(tabOf()).filter(isReady).map(itemId);
+	const selectable = (result?: DeleteOutcome | null) => shown(tabOf(), result).filter(isReady).map(itemId);
 	/** One selected item is the view's `item` (its own level in the sidebar); none or several, none. */
 	const syncItem = () => {
 		const view = editor.view.get();
@@ -435,6 +439,19 @@ export function mediaFor(editor: Editor): MediaLibrary {
 		if (view.level === 'media' && !view.media?.pick) libFresh.set((set) => new Set([...set, id]));
 	};
 
+	/**
+	 * A delete is followed by a listing that started after it: a request already in flight may
+	 * still hold the deleted keys, so `deletedKeys` are dropped from any answer until one that
+	 * started after the delete has landed. The list is never blanked meanwhile.
+	 */
+	async function reloadAfterDelete(gone: ReadonlySet<string>) {
+		for (const key of gone) deletedKeys.add(key);
+		if (!gone.size) return void loadImages();
+		if (imagesInFlight) await imagesInFlight.catch(() => undefined);
+		await loadImages();
+		for (const key of gone) deletedKeys.delete(key);
+	}
+
 	async function remove(ids: readonly string[]): Promise<DeleteAnswer> {
 		// Decision 13: this tab's own unsent edits go first, as Replace… does (a slot cleared a second ago must have landed).
 		await editor.keeper?.flush().catch(() => undefined);
@@ -467,13 +484,14 @@ export function mediaFor(editor: Editor): MediaLibrary {
 			fresh.set((set) => new Set([...set].filter((id) => !gone.has(id))));
 			libFresh.set((set) => new Set([...set].filter((id) => !gone.has(id))));
 		}
-		void loadImages();
+		void reloadAfterDelete(gone);
 		if (failure && outcome.deleted.length === 0) return { ok: false, code: 'try-again', error: failure };
 		const stay = outcome.kept.map((k) => k.key);
-		const ids2 = selectable();
+		// One item's refusal is a dialog of its own; a bulk result is the panel's note, and what it names stays listed.
+		const result = ids.length > 1 && outcome.kept.length ? outcome : null;
+		const ids2 = selectable(result);
 		const sel = stay.filter((id) => ids2.includes(id));
-		// One item's refusal is a dialog of its own; a bulk result is the panel's note.
-		setSelection(sel, sel[0] ?? null, ids.length > 1 && outcome.kept.length ? outcome : null);
+		setSelection(sel, sel[0] ?? null, result);
 		return { ok: true, outcome };
 	}
 

@@ -73,6 +73,7 @@ import { repoPrefix, SITE_SETTINGS_FILE, type ResolvedSite } from '../config.ts'
 import { documentUrl, filesSource, heldBasesOf, type ContentSource } from '../content.ts';
 import { withHeldBases, type HeldBase } from '../held.ts';
 import { confinePath } from '../editor/server/write.ts';
+import { PublishedUnknown } from '../editor/server/drafts-store.ts';
 import { ADDRESS_FIELD, movesKey, splitMoves } from './autosaves.ts';
 import type { WaitingChange } from '../editor/types.ts';
 import { MissingBranchError, StaleHeadError, type Branch, type CommitSummary, type Comparison, type GitBackend, type Head, type Heads, type TreeChange } from './backend.ts';
@@ -702,6 +703,51 @@ export class LiveGit {
 		const heads = await this.backend.readHeads();
 		const read = await this.backend.readFiles(files.map((f) => ({ commit: heads.main.commit, path: this.toRepo(f) })));
 		return new Map(files.map((f, i) => [f, read[i] ?? null]));
+	}
+
+	/**
+	 * Media library Decision 12: every content file as `main` has it now, for the check
+	 * before a media delete. The copy, with `main`'s own text laid over each file that
+	 * differs (`SinceMain.files`, removed ones included) and each of `also` (the files with
+	 * an autosave); everything else is the same on both sides. One read of the heads and one
+	 * of the files.
+	 *
+	 * **It fails closed: `PublishedUnknown` whenever that can't be said for certain.** No
+	 * compare with `main` (it asks for one first), a compare that isn't of the copy, or a
+	 * `main` that has moved since the compare. The next check learns the new one.
+	 */
+	async mainFiles(also: readonly string[]): Promise<ReadonlyMap<string, string>> {
+		for (let attempt = 1; ; attempt++) {
+			// Throttled as ever; the second go forces it, to learn a `main` that moved under the first.
+			await this.check({ force: attempt > 1 }).catch((error) => {
+				throw new PublishedUnknown(`the check against main failed (${error instanceof Error ? error.message : String(error)})`);
+			});
+			const since = this.since;
+			if (!since) throw new PublishedUnknown('there is no compare with main');
+			if (since.drafts !== this.head().commit) throw new PublishedUnknown('the compare with main is not of the copy');
+			// Taken before anything is awaited, so the copy and the compare are of one moment.
+			const copy = new Map(this.copyFiles);
+			const differing = [...since.files].filter((p) => this.inScope(p)).map(this.toSite);
+			const files = [...new Set([...differing, ...also])].filter((f) => this.inScope(this.toRepo(f)));
+			let read: (string | null)[];
+			let main: string;
+			try {
+				main = (await this.backend.readHeads()).main.commit;
+				read = files.length > 0 ? await this.backend.readFiles(files.map((f) => ({ commit: main, path: this.toRepo(f) }))) : [];
+			} catch (error) {
+				throw new PublishedUnknown(`main couldn't be read (${error instanceof Error ? error.message : String(error)})`);
+			}
+			if (main !== since.main) {
+				if (attempt >= 2) throw new PublishedUnknown('main has moved since the compare');
+				continue;
+			}
+			files.forEach((file, i) => {
+				const text = read[i] ?? null;
+				if (text === null) copy.delete(file);
+				else copy.set(file, text);
+			});
+			return copy;
+		}
 	}
 
 	/**

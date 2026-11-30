@@ -1,7 +1,8 @@
 /**
  * `POST /_caracms/media/upload` (M5b Decision 6): one image, or (M6c G4) one file, through the site's server.
  * A security boundary: it takes bytes and a name from the browser and writes to the
- * bucket that every place the site runs shares, append-only.
+ * bucket that every place the site runs shares. An upload only ever adds: it never
+ * overwrites, and removing an object is the delete route's alone (handler.ts).
  *
  * 1. **The body is buffered in memory up to 40 MB and refused the moment it passes**:
  *    a Content-Length over the cap is refused before a byte is read, and the read itself
@@ -14,7 +15,8 @@
  *    `<ext>` from the detected type (a HEIC called `photo.jpg` is `photo.heic`).
  * 5. **If anything exists under `uploads/<hash>/`, nothing is written** and that object is
  *    the answer, whatever it was called: the same bytes are stored once, and a key never
- *    changes what it points at (the CDN keeps every copy for a year). Two uploads of the
+ *    changes what it points at (the CDN keeps every copy for a year). After a delete the
+ *    same bytes under the same name get the same key again. Two uploads of the
  *    same bytes in this process at once are one.
  * 6. The metadata: `w`, `h` (an image's; a file has neither), `name` (the file name as
  *    sent) and `by` (the signed-in address; none in local mode).

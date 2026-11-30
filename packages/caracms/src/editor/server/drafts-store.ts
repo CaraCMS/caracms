@@ -21,6 +21,14 @@ import { applyWrite, fileVersion, writeAtomic, type WriteContext, type WriteRequ
 
 export type { AnyOpenedDocument, ListedDocument, OpenedDocument };
 
+/** `DraftsStore.published` couldn't answer for certain. Its message is for the server log. */
+export class PublishedUnknown extends Error {
+	constructor(why: string) {
+		super(why);
+		this.name = 'PublishedUnknown';
+	}
+}
+
 export interface DraftsStore {
 	/**
 	 * Every document, in the editor's order (content.ts → listDocuments), with warnings:
@@ -36,6 +44,14 @@ export interface DraftsStore {
 	 * with every autosave on top.
 	 */
 	source(): Promise<ContentSource>;
+	/**
+	 * Media library Decision 12: the content as the published site has it now, for the
+	 * check before a delete. Live: `main` as it stands, read for every file that differs
+	 * from `drafts` or has an autosave. Local: null, since there is no published copy to
+	 * read. **Throws `PublishedUnknown` when it can't be known for certain** (no compare
+	 * with `main`, a read that failed): the caller refuses the delete.
+	 */
+	published(): Promise<ContentSource | null>;
 	/**
 	 * Write one document (write.ts: confined, atomic). Throws WriteRefused. `context`
 	 * says who and which tab (M4): the live store needs it, the local one ignores it.
@@ -214,6 +230,9 @@ export function localDraftsStore(site: Site): DraftsStore {
 		},
 		async source() {
 			return diskSource;
+		},
+		async published() {
+			return null;
 		},
 	};
 }

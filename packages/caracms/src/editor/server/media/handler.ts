@@ -20,6 +20,14 @@
  *   changes documents: the mode's store does it under the same rules as a move (replace.ts;
  *   live mode takes each document's lock), with the tab's header as a write has it. The new
  *   file must already be in the bucket.
+ * - **Media library: `POST delete`** is the one route that removes anything from the bucket
+ *   (Decisions 12 to 16a). Live mode only, or in-memory media: local dev shares the real
+ *   bucket and can't see the editors' drafts, so there it refuses. **The server decides what
+ *   is unused, afresh on every request, and it fails closed**: each key must be an upload's
+ *   own shape, and unused both in the store's content (the drafts with autosaves) and in
+ *   the published copy (`store.published()`), each read strictly (`usesForDelete`). If
+ *   either can't be read for certain, nothing is removed. Each key is judged on its own;
+ *   one log line says who asked and what went.
  */
 import type { ResolvedSite } from '../../../config.ts';
 import type { Person } from '../../../live/messages.ts';
@@ -28,6 +36,9 @@ import type {
 	ApiError,
 	LibraryClip,
 	MediaClipsResponse,
+	MediaDeleteKept,
+	MediaDeleteRefusal,
+	MediaDeleteResponse,
 	MediaFileUploadResponse,
 	MediaImagesResponse,
 	MediaRefusal,
@@ -37,8 +48,8 @@ import type {
 	VideoUploadResponse,
 	VideoUploadStatus,
 } from '../../types.ts';
-import { MEDIA_MAX_BYTES, RELEASE_HEADER } from '../../types.ts';
-import type { DraftsStore } from '../drafts-store.ts';
+import { DELETE_LOCAL_MESSAGE, MEDIA_DELETE_MAX, MEDIA_MAX_BYTES, RELEASE_HEADER } from '../../types.ts';
+import { PublishedUnknown, type DraftsStore } from '../drafts-store.ts';
 import { parseReplaceBody } from '../replace.ts';
 import { checkOrigin, seqOf, tabOf, WriteRefused } from '../write.ts';
 import { BucketError, s3Bucket, type Bucket } from './bucket.ts';
@@ -47,7 +58,7 @@ import { cloudMux } from './cloud-mux.ts';
 import { isCloudRefusal } from '../../../live/cloud.ts';
 import { readImagesConfig, readMuxConfig } from './config.ts';
 import { isFileKey } from '../../../files.ts';
-import { entryOf, fileEntryOf, libraryFor, mediaUses, UPLOADS, type Library, type MediaUses } from './library.ts';
+import { deletableKey, entryOf, fileEntryOf, libraryFor, mediaUses, UPLOADS, UsesUnknown, usesForDelete, type Library, type MediaUses } from './library.ts';
 import { memoryMedia } from './memory.ts';
 import { clipTitle, muxClient, MuxRouteError, MUX_ID, type Clip, type MuxClient } from './mux.ts';
 import { readCapped, storeUpload, tooLargeMessage, UploadRefused, uploadName } from './upload.ts';
@@ -56,6 +67,10 @@ export const MEDIA_PREFIX = '/_caracms/media/';
 const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store' };
 const json = (status: number, body: unknown, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { ...HEADERS, ...extra } });
 const JSON_CAP = 16_384;
+/** The delete route's body: up to 100 keys, each up to a few hundred bytes. */
+const DELETE_JSON_CAP = 65_536;
+const DELETE_TRY_AGAIN = "Couldn't check where these are used just now, so nothing was deleted. Try again in a moment.";
+const DELETE_UNREACHED = "The media library couldn't be reached, so nothing is known to be deleted. Try again in a moment.";
 /** A key the thumbnail route signs: an upload's, nothing else. */
 const UPLOAD_KEY = /^uploads\/[0-9a-f]{12}\/[^/\u0000-\u001f\u007f]{1,255}$/;
 
@@ -76,10 +91,10 @@ export interface MediaContext {
 }
 
 /** The image side, ready: the library and the signing settings. */
-function images(ctx: MediaContext): { library: Library; signing: MediaSettings } | Response {
+function images(ctx: MediaContext): { library: Library; signing: MediaSettings; memory?: boolean } | Response {
 	const config = readImagesConfig(ctx.env ?? process.env, ctx.production);
 	if (config.kind === 'unset') return json(503, { error: config.message, code: 'media-unset', missing: config.missing } satisfies MediaUnset);
-	if (config.kind === 'memory') return { library: libraryFor('memory', () => memoryMedia().bucket), signing: config.signing };
+	if (config.kind === 'memory') return { library: libraryFor('memory', () => memoryMedia().bucket), signing: config.signing, memory: true };
 	if (config.kind === 'cloud') return { library: libraryFor(`cloud:${config.connection.url}:${config.signing.prefix}`, (): Bucket => cloudBucket(config.connection, ctx.fetch)), signing: config.signing };
 	const b = config.bucket;
 	return { library: libraryFor(`s3:${b.endpoint}:${b.bucket}:${b.accessKeyId}`, (): Bucket => s3Bucket(b, ctx.fetch)), signing: config.signing };
@@ -97,10 +112,20 @@ function mux(ctx: MediaContext): MuxClient | Response {
 
 const withUses = (clip: Clip, uses: MediaUses): LibraryClip => ({ ...clip, usedIn: clip.playbackId ? (uses.clips.get(clip.playbackId) ?? []) : [] });
 
-async function readJson(request: Request, shape = '{ "name": "<file name>" }'): Promise<Record<string, unknown>> {
+/** "Home", "Home and Services", "Home, Services and 2 more". */
+function titles(uses: readonly { title: string }[]): string {
+	const names = uses.map((u) => u.title);
+	if (names.length <= 2) return names.join(' and ');
+	return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
+}
+
+/** Media library Decision 12a: can anything be deleted here? Live mode, or in-memory media. */
+const canDelete = (ctx: MediaContext, side: { memory?: boolean }) => ctx.mode === 'live' || side.memory === true;
+
+async function readJson(request: Request, shape = '{ "name": "<file name>" }', cap = JSON_CAP): Promise<Record<string, unknown>> {
 	const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
 	if (type !== 'application/json') throw new WriteRefused(415, `Send JSON: ${shape}.`);
-	const body = await readCapped(request, JSON_CAP);
+	const body = await readCapped(request, cap);
 	if (!body.ok) throw new WriteRefused(413, 'That body is too large.');
 	try {
 		const value = JSON.parse(new TextDecoder().decode(body.bytes)) as unknown;
@@ -154,7 +179,84 @@ export async function handleMedia(request: Request, ctx: MediaContext): Promise<
 			if (side instanceof Response) return side;
 			const uses = await mediaUses(ctx.store, ctx.site);
 			const [listed, files] = await Promise.all([side.library.images(side.signing, uses), side.library.files(uses)]);
-			return json(200, { images: listed, files } satisfies MediaImagesResponse);
+			return json(200, { images: listed, files, canDelete: canDelete(ctx, side) } satisfies MediaImagesResponse);
+		}
+
+		if (route === 'delete' && id === undefined) {
+			const refusedMethod = only('POST');
+			if (refusedMethod) return refusedMethod;
+			const side = images(ctx);
+			if (side instanceof Response) {
+				await request.body?.cancel().catch(() => {});
+				return side;
+			}
+			if (!canDelete(ctx, side)) {
+				await request.body?.cancel().catch(() => {});
+				return json(403, { error: DELETE_LOCAL_MESSAGE, code: 'local' } satisfies MediaDeleteRefusal);
+			}
+			const shape = '{ "keys": ["<an image\'s or a file\'s key>", …] }';
+			const body = await readJson(request, shape, DELETE_JSON_CAP);
+			const asked = body.keys;
+			if (!Array.isArray(asked) || asked.length === 0 || asked.length > MEDIA_DELETE_MAX || !asked.every((k) => typeof k === 'string')) {
+				return json(400, { error: `Send JSON: ${shape}, with 1 to ${MEDIA_DELETE_MAX} keys.` } satisfies ApiError);
+			}
+			const keys = [...new Set(asked as string[])];
+			const kept: MediaDeleteKept[] = [];
+			// Decision 16a: key by key, before anything else is asked of anyone. An odd key never sinks the rest.
+			const shaped = keys.filter((key) => {
+				if (deletableKey(key)) return true;
+				kept.push({ key, reason: 'odd-key', message: "This one wasn't uploaded through the library, so it can't be deleted from here." });
+				return false;
+			});
+			const who = by ?? 'local';
+			if (shaped.length === 0) {
+				log(`[caracms] media delete by ${who}: asked ${keys.length}, deleted none; kept ${kept.map((k) => `${k.key} (${k.reason})`).join(', ')}`);
+				return json(200, { deleted: [], kept } satisfies MediaDeleteResponse);
+			}
+			// Decision 12: where each is used, afresh and strictly, in the drafts and in the published copy.
+			let drafts: MediaUses;
+			let published: MediaUses | null;
+			try {
+				drafts = await usesForDelete(ctx.site, await ctx.store.source(), 'drafts');
+				const main = await ctx.store.published();
+				published = main ? await usesForDelete(ctx.site, main, 'published') : null;
+			} catch (error) {
+				if (!(error instanceof UsesUnknown) && !(error instanceof PublishedUnknown)) throw error;
+				log(`[caracms] media delete by ${who}: refused, nothing removed: ${error.message}`);
+				return json(503, { error: DELETE_TRY_AGAIN, code: 'try-again' } satisfies MediaDeleteRefusal);
+			}
+			const usesOf = (uses: MediaUses, key: string) => [...(uses.images.get(key)?.usedIn ?? []), ...(uses.files.get(key) ?? []).map(({ collection, path, title }) => ({ collection, path, title }))];
+			const unused = shaped.filter((key) => {
+				const inDrafts = usesOf(drafts, key);
+				if (inDrafts.length > 0) {
+					kept.push({ key, reason: 'used', message: `Still used on ${titles(inDrafts)}.`, usedIn: inDrafts });
+					return false;
+				}
+				const onMain = published ? usesOf(published, key) : [];
+				if (onMain.length > 0) {
+					kept.push({ key, reason: 'published', message: `Still on the published site, on ${titles(onMain)}. Publish first, then delete it.`, usedIn: onMain });
+					return false;
+				}
+				return true;
+			});
+			let deleted: string[] = [];
+			if (unused.length > 0) {
+				try {
+					const result = await side.library.remove(unused);
+					deleted = result.deleted;
+					for (const key of result.kept) kept.push({ key, reason: 'bucket', message: "The media library didn't confirm this one went. Try again in a moment." });
+				} catch (error) {
+					if (isCloudRefusal(error)) {
+						log(`[caracms] media delete by ${who}: asked ${unused.join(', ')}; CaraCMS Cloud refused (${error.error}): ${error.message}`);
+						return json(502, { error: error.message, code: 'try-again' } satisfies MediaDeleteRefusal);
+					}
+					if (!(error instanceof BucketError)) throw error;
+					log(`[caracms] media delete by ${who}: asked ${unused.join(', ')}; the bucket wasn't reached, nothing known deleted: ${error.message}`);
+					return json(502, { error: DELETE_UNREACHED, code: 'try-again' } satisfies MediaDeleteRefusal);
+				}
+			}
+			log(`[caracms] media delete by ${who}: deleted ${deleted.join(', ') || 'none'}${kept.length ? `; kept ${kept.map((k) => `${k.key} (${k.reason})`).join(', ')}` : ''}`);
+			return json(200, { deleted, kept } satisfies MediaDeleteResponse);
 		}
 
 		if (route === 'replace' && id === undefined) {

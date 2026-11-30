@@ -1,7 +1,9 @@
 /**
- * The media bucket (M5b Decision 6), behind one small seam: list, head, get, put. **No
- * delete and no overwrite anywhere** (Spec → Media): `put` is only ever called after the
- * upload route has checked that nothing exists under the key's `uploads/<hash>/`.
+ * The media bucket (M5b Decision 6), behind one small seam: list, head, get, put, delete.
+ * **No overwrite anywhere** (Spec → Media): `put` is only ever called after the upload
+ * route has checked that nothing exists under the key's `uploads/<hash>/`. **`delete` has
+ * one caller** (media library Decision 17): the editor's delete route, after it has checked
+ * each key's shape and that nothing uses it (handler.ts). Nothing else removes an object.
  *
  * - **`s3Bucket`**: S3's REST API over `fetch`, signed with **aws4fetch** (a standard,
  *   dependency-free SigV4 signer, ~6 KB). Path-style requests (`<endpoint>/<bucket>/<key>`),
@@ -65,6 +67,17 @@ export interface Bucket {
 	get(key: string): Promise<ObjectBody | null>;
 	/** Write a new object. Never called for a key that exists. */
 	put(object: PutObject): Promise<void>;
+	/**
+	 * Media library Decision 17: remove these objects. `deleted`: now absent, whether it was
+	 * there or not. `kept`: the bucket didn't confirm it, so it may still be there. Throws
+	 * BucketError when the bucket wasn't reached at all (nothing is known to be gone).
+	 */
+	delete(keys: readonly string[]): Promise<DeleteResult>;
+}
+
+export interface DeleteResult {
+	deleted: string[];
+	kept: string[];
 }
 
 /** A bucket call that failed: its message is for the server log, never the browser. */
@@ -102,6 +115,8 @@ const tag = (xml: string, name: string) => {
 };
 
 const S3_TIMEOUT_MS = 20_000;
+/** How many single-object DELETEs run at once (the route takes at most 100 keys a request). */
+const DELETE_CONCURRENCY = 8;
 /** A runaway-token guard: 1000 pages of 1000 is far past one site's library. */
 const MAX_PAGES = 1000;
 
@@ -213,6 +228,34 @@ export function s3Bucket(settings: BucketSettings, fetchImpl: typeof fetch = (..
 			if (!res.ok) throw new BucketError(`put ${key}: ${res.status} ${(await res.text().catch(() => '')).slice(0, 300)}`, res.status);
 			await res.body?.cancel().catch(() => {});
 		},
+		/**
+		 * One DELETE per key, not DeleteObjects: every S3-compatible store takes it the same way
+		 * (no Content-MD5 or checksum header to agree on), and S3 answers 204 for a key that
+		 * isn't there, which is "deleted" here too.
+		 */
+		async delete(keys) {
+			const result: DeleteResult = { deleted: [], kept: [] };
+			let unreachable: BucketError | null = null;
+			let next = 0;
+			const worker = async () => {
+				while (next < keys.length) {
+					const key = keys[next++]!;
+					try {
+						const res = await call('DELETE', objectUrl(key));
+						await res.body?.cancel().catch(() => {});
+						if (res.ok || res.status === 404) result.deleted.push(key);
+						else result.kept.push(key);
+					} catch (error) {
+						if (!(error instanceof BucketError)) throw error;
+						unreachable = error;
+						result.kept.push(key);
+					}
+				}
+			};
+			await Promise.all(Array.from({ length: Math.min(DELETE_CONCURRENCY, keys.length) }, worker));
+			if (result.deleted.length === 0 && unreachable) throw unreachable;
+			return result;
+		},
 	};
 }
 
@@ -226,8 +269,14 @@ export interface MemoryObject {
 /** A bucket in memory, for tests and local runs. `seed` puts objects in as Phase 0's script or another place would. */
 export class MemoryBucket implements Bucket {
 	readonly objects = new Map<string, MemoryObject>();
-	/** Every call, in order (`list:<prefix>`, `head:<key>`, `get:<key>`, `put:<key>`), for tests that count them. */
+	/** Every call, in order (`list:<prefix>`, `head:<key>`, `get:<key>`, `put:<key>`, `delete:<keys, comma-separated>`), for tests that count them. */
 	readonly calls: string[] = [];
+	/**
+	 * Tests: how the next `delete` goes wrong. `unreachable` throws before anything is removed;
+	 * `timeout-after` removes everything and then throws (the answer was lost on the way back);
+	 * a list of keys removes the others and answers these as kept. Used once, then cleared.
+	 */
+	failDelete: 'unreachable' | 'timeout-after' | readonly string[] | null = null;
 	now: () => number = () => Date.now();
 
 	async list(prefix: string): Promise<BucketObject[]> {
@@ -288,8 +337,25 @@ export class MemoryBucket implements Bucket {
 			},
 		});
 	}
+	async delete(keys: readonly string[]): Promise<DeleteResult> {
+		this.calls.push(`delete:${keys.join(',')}`);
+		const fail = this.failDelete;
+		this.failDelete = null;
+		if (fail === 'unreachable') throw new BucketError(`delete ${keys.length} keys: unreachable`);
+		const result: DeleteResult = { deleted: [], kept: [] };
+		for (const key of keys) {
+			if (Array.isArray(fail) && fail.includes(key)) result.kept.push(key);
+			else {
+				this.objects.delete(key);
+				result.deleted.push(key);
+			}
+		}
+		if (fail === 'timeout-after') throw new BucketError(`delete ${keys.length} keys: unreachable (no answer)`);
+		return result;
+	}
 	clear(): void {
 		this.objects.clear();
 		this.calls.length = 0;
+		this.failDelete = null;
 	}
 }

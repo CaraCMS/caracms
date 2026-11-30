@@ -9,6 +9,8 @@
  * - `head`: `GET /v1/media/object`; `404 not_found` is "no such object".
  * - `get`: `POST /v1/media/download-url`, then the presigned GET, streamed (the files route).
  * - `put`: `POST /v1/media/upload-url`, then the presigned PUT with exactly the headers it names.
+ * - `delete` (media library Decision 18): `POST /v1/media/delete`, at most 100 keys a call. The
+ *   cloud answers which are now absent and which its storage didn't confirm.
  *
  * **The cloud's refusals are shown as sent** (`CloudRefusal`: `upload_limit`'s sentence,
  * `storage_unavailable`'s); the media handler puts the message in its 502. A cloud that
@@ -17,11 +19,13 @@
  * a log line, an error or an answer to the browser.
  */
 import { isCloudRefusal, cloudCall, type CloudConnection } from '../../../live/cloud.ts';
-import { BucketError, type Bucket, type BucketObject, type ObjectMeta } from './bucket.ts';
+import { BucketError, type Bucket, type BucketObject, type DeleteResult, type ObjectMeta } from './bucket.ts';
 
 const STORAGE_TIMEOUT_MS = 20_000;
 /** A runaway-token guard, as s3Bucket's: 1000 pages of 1000 is far past one site's library. */
 const MAX_PAGES = 1000;
+/** The most keys `POST /v1/media/delete` takes in one request. */
+export const CLOUD_DELETE_MAX = 100;
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
 const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
@@ -139,6 +143,25 @@ export function cloudBucket(connection: Pick<CloudConnection, 'key' | 'url'>, fe
 			await res.body?.cancel().catch(() => {});
 			// 412: R2 refused the signed If-None-Match: * because the key is there, and the key carries the bytes' hash: already stored.
 			if (!res.ok && res.status !== 412) throw new BucketError(`put ${key}: ${res.status}`, res.status);
+		},
+		async delete(keys) {
+			const result: DeleteResult = { deleted: [], kept: [] };
+			for (let at = 0; at < keys.length; at += CLOUD_DELETE_MAX) {
+				const asked = keys.slice(at, at + CLOUD_DELETE_MAX);
+				let answer: Record<string, unknown>;
+				try {
+					answer = await api('POST', '/v1/media/delete', { keys: asked });
+				} catch (error) {
+					// A later batch that fails leaves the earlier ones' answer standing: what went, went.
+					if (at === 0) throw error;
+					result.kept.push(...keys.slice(at));
+					break;
+				}
+				// Only what the cloud names as deleted counts as gone; anything else it was asked for is kept.
+				const gone = new Set(Array.isArray(answer.deleted) ? answer.deleted.filter((k): k is string => typeof k === 'string') : []);
+				for (const key of asked) (gone.has(key) ? result.deleted : result.kept).push(key);
+			}
+			return result;
 		},
 	};
 }

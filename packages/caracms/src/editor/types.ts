@@ -917,6 +917,7 @@ export type CreateDeleteCode =
  * |---|---|---|
  * | `POST upload` | the image's bytes as the body (any Content-Type), its file name in `X-Caracms-File-Name` (URI-encoded) | 201 `MediaUploadResponse` (new), 200 (the same bytes were already there: nothing written), or `MediaRefusal` 400/413/415/422 |
  * | `GET images` | | `MediaImagesResponse`: the library, newest first |
+ * | `POST delete` | `MediaDeleteRequest` (JSON) | 200 `MediaDeleteResponse`: each key deleted or kept, with why; 403 `local` in local mode on a real bucket; 503 `try-again` when where-used can't be known; 502 `try-again` when the bucket wasn't reached |
  * | `GET thumbnail?key=&width=` | an image's key, a ladder width (default 320) | 302 to the signed imgproxy URL (for a key the editor has from content) |
  * | `POST video-upload` | `VideoUploadRequest` (JSON) | 201 `VideoUploadResponse`: the browser PUTs the file to `url` (UpChunk) |
  * | `GET video-upload/<id>` | | `VideoUploadStatus` |
@@ -933,7 +934,48 @@ export const MEDIA_ENDPOINTS = {
 	playback: '/_caracms/media/playback',
 	/** M6c G4: Replace… on a file (`ReplaceFileRequest` → `ReplaceFileResponse`). */
 	replace: '/_caracms/media/replace',
+	/** Media library Decision 12: delete unused images and files (`MediaDeleteRequest` → `MediaDeleteResponse`). */
+	delete: '/_caracms/media/delete',
 } as const;
+
+/** Media library Decision 15: the most keys one delete request takes; the editor splits a larger selection. */
+export const MEDIA_DELETE_MAX = 100;
+
+/** POST /_caracms/media/delete: image and file keys (never a clip's id). */
+export interface MediaDeleteRequest {
+	keys: string[];
+}
+
+/**
+ * Why a key was kept (media library Decisions 12, 15, 16a):
+ * - `used`: a document in the editor's content uses it (`usedIn` names them).
+ * - `published`: nothing in the drafts uses it, but the published site still does (`usedIn`: the published documents).
+ * - `odd-key`: not an upload's own key shape, so it's never deleted.
+ * - `bucket`: the bucket didn't confirm it went; it may still be there.
+ */
+export type MediaKeptReason = 'used' | 'published' | 'odd-key' | 'bucket';
+
+export interface MediaDeleteKept {
+	key: string;
+	reason: MediaKeptReason;
+	/** A sentence for the editor: "Still used on Services." */
+	message: string;
+	usedIn?: MediaUse[];
+}
+
+/** Each key asked for is in exactly one list. `deleted`: gone from the bucket now (or already was). */
+export interface MediaDeleteResponse {
+	deleted: string[];
+	kept: MediaDeleteKept[];
+}
+
+/** A whole delete request refused: `local` (Decision 12a), or `try-again` (nothing was removed, or nothing is known to be). */
+export interface MediaDeleteRefusal extends ApiError {
+	code: 'local' | 'try-again';
+}
+
+/** Media library Decision 12a: what the editor shows where Delete would be in local mode on a real bucket. */
+export const DELETE_LOCAL_MESSAGE = 'Delete works in the live editor.';
 
 /** The upload's file name, `encodeURIComponent`-ed (a header takes no other characters). */
 export const MEDIA_NAME_HEADER = 'X-Caracms-File-Name';
@@ -987,12 +1029,16 @@ export interface LibraryImage {
 	alt: string | null;
 	/** A focal point already set for it (the first in the listing's document order, decorative uses included), or null. Picking brings it along with the alt. */
 	focal: [number, number] | null;
+	/** Media library Decision 16a: its key is an upload's own shape, so it can be deleted once nothing uses it. */
+	deletable: boolean;
 }
 
 /** GET /_caracms/media/images. No paging in v1 (Decision 7). M6c G4: the files beside the images, one listing. */
 export interface MediaImagesResponse {
 	images: LibraryImage[];
 	files: LibraryFile[];
+	/** Media library Decision 12a: false in local mode on a real bucket, where nothing can be deleted. */
+	canDelete: boolean;
 }
 
 /** POST /_caracms/media/upload: the image's library entry, ready to place (a file's is `MediaFileUploadResponse`). */
@@ -1026,6 +1072,8 @@ export interface LibraryFile {
 	by: string | null;
 	/** Every document with a link to it (a link field, a button, rich text: found by schema), in listing order. */
 	usedIn: FileUse[];
+	/** Media library Decision 16a, as an image's. */
+	deletable: boolean;
 }
 
 /** M6c G4: POST /_caracms/media/upload of a file: its library entry (`created` as an image's). */

@@ -61,7 +61,7 @@ interface Written {
 
 export interface LiveStoreParts {
 	site: Site;
-	git: Pick<LiveGit, 'files' | 'read' | 'waiting' | 'changeOf'>;
+	git: Pick<LiveGit, 'files' | 'read' | 'waiting' | 'changeOf' | 'mainFiles'>;
 	autosaves: Autosaves;
 	locks: Locks;
 	sweep: Pick<Sweep, 'poke' | 'commitFiles'>;
@@ -436,6 +436,16 @@ export function liveDraftsStore(parts: LiveStoreParts): DraftsStore {
 	return {
 		source: () =>
 			guard(async () => overlay((await autosaves.all()).map((r) => r.value))),
+
+		// Media library Decision 12: `main` as it stands. Every file with an autosave is read too
+		// (gone and moved ones are autosaves of their own): a Kept edit isn't on `drafts` yet, so
+		// the compare doesn't list its file.
+		published: () =>
+			guard(async () => {
+				const saves = await autosaves.all();
+				const files = await git.mainFiles(saves.map((r) => r.value.file));
+				return filesSource(site.root, () => files);
+			}),
 
 		list: () => guard(list),
 

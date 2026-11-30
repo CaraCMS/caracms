@@ -50,7 +50,7 @@ describe('a cloud refusal from a second module instance', () => {
 			throw new other.CloudRefusal('upload_limit', SENTENCE);
 		};
 		// The libraries live on globalThis, keyed by id: seed the memory one with a bucket that refuses.
-		libraryFor('memory', (): Bucket => ({ list: refuse, first: refuse, head: refuse, get: refuse, put: refuse }));
+		libraryFor('memory', (): Bucket => ({ list: refuse, first: refuse, head: refuse, get: refuse, put: refuse, delete: refuse }));
 		const logged: string[] = [];
 		const res = await handleMedia(new Request('http://localhost/_caracms/media/images', { headers: { origin: 'http://localhost' } }), ctx((l) => logged.push(l)));
 		assert.equal(res.status, 502);

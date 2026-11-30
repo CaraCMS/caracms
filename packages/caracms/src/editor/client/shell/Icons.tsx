@@ -41,6 +41,8 @@ const SYMBOLS = [
 	'<symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3"/><path d="M8 4.6V8l2.4 1.5"/></symbol>',
 	'<symbol id="i-undo" viewBox="0 0 16 16"><path d="M5 3 2 6l3 3"/><path d="M2 6h7.5a4 4 0 0 1 0 8H7"/></symbol>',
 	'<symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4"/></symbol>',
+	'<symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3"/><path d="M8 7.3v3.9M8 4.9v.1"/></symbol>',
+	'<symbol id="i-files" viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5v10H4z"/><path d="M9.5 1.5v3h3M6 8h4.5M6 10.5h4.5"/></symbol>',
 	'<symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 10h6.6L12 4"/></symbol>',
 	'<symbol id="i-offline" viewBox="0 0 16 16"><path d="M4.4 12.5h7.1a3 3 0 0 0 .5-6 4.4 4.4 0 0 0-8.1-.9A3.4 3.4 0 0 0 4.4 12.5z"/><path d="m2 2 12 12"/></symbol>',
 	'<symbol id="i-target" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></symbol>',

@@ -180,7 +180,7 @@ describe('uploading a file', () => {
 		const r = await call<MediaFileUploadResponse>(upload(bytes, 'Rule Book (v2).PDF'));
 		assert.equal(r.status, 201);
 		const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
-		assert.deepEqual(r.body, { file: { kind: 'file', key: `uploads/${hash}/rule-book-v2.pdf`, name: 'Rule Book (v2).PDF', type: 'PDF', bytes: bytes.byteLength, uploadedAt: r.body.file.uploadedAt, by: null, usedIn: [] }, created: true });
+		assert.deepEqual(r.body, { file: { kind: 'file', key: `uploads/${hash}/rule-book-v2.pdf`, name: 'Rule Book (v2).PDF', type: 'PDF', bytes: bytes.byteLength, uploadedAt: r.body.file.uploadedAt, by: null, usedIn: [], deletable: true }, created: true });
 		const stored = mem.bucket.objects.get(r.body.file.key)!;
 		assert.equal(stored.meta.contentType, 'application/pdf');
 		assert.equal(stored.meta.w, null);

@@ -14,7 +14,7 @@ import { BucketError } from '../src/editor/server/media/bucket.ts';
 import { cloudBucket } from '../src/editor/server/media/cloud-bucket.ts';
 import { readImagesConfig } from '../src/editor/server/media/config.ts';
 import { handleMedia, type MediaContext } from '../src/editor/server/media/handler.ts';
-import type { MediaUploadResponse } from '../src/editor/types.ts';
+import type { MediaDeleteRefusal, MediaDeleteResponse, MediaImagesResponse, MediaUploadResponse } from '../src/editor/types.ts';
 import { MEDIA_NAME_HEADER } from '../src/editor/types.ts';
 import { CLOUD_NO_MEDIA, CLOUD_UNREACHABLE_BUILD, CloudRefusal, heldCloudSettings, loadCloudSettings, resetCloudSettings } from '../src/live/cloud.ts';
 import { readMode } from '../src/live/mode.ts';
@@ -56,6 +56,15 @@ class FakeCloud {
 	/** Upload URLs given, with the headers they named. */
 	given = new Map<string, Record<string, string>>();
 	uploadRequests: Record<string, unknown>[] = [];
+	/** The keys of each `POST /v1/media/delete` that passed the route's own checks, in order. */
+	deleteRequests: string[][] = [];
+	/** Keys the storage doesn't confirm: they stay, and the answer names them as kept. */
+	keepOnDelete = new Set<string>();
+	/** Keys the storage removes but the answer doesn't mention at all. */
+	silentOnDelete = new Set<string>();
+	/** Answer the nth (1-based) delete request with a 502 `storage_unavailable`. */
+	failDeleteNth: number | null = null;
+	private deleteCalls = 0;
 	down = false;
 
 	fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
@@ -116,6 +125,26 @@ class FakeCloud {
 				const signed = `${R2}/${FOLDER}${json.key}?X-Amz-Signature=put`;
 				this.given.set(signed, named);
 				return Response.json({ url: signed, method: 'PUT', headers: named, expiresAt: new Date(Date.now() + 300_000).toISOString() });
+			}
+			case 'POST /v1/media/delete': {
+				// The cloud's own route (media library Decision 18): 1 to 100 keys, each an upload's own shape, relative to the site's folder.
+				const keys = json.keys;
+				if (!Array.isArray(keys) || keys.length === 0 || keys.length > 100 || !keys.every((k) => typeof k === 'string')) return this.no(400, 'bad_request', 'Send 1 to 100 keys to delete.');
+				const odd = (keys as string[]).find((k) => !/^uploads\/[0-9a-f]{12}\/[^/\s]+\.[a-z0-9]{1,8}$/.test(k) || k.split('/').includes('..'));
+				if (odd !== undefined) return this.no(400, 'bad_key', "That isn't a key the media library can delete.");
+				this.deleteCalls++;
+				if (this.failDeleteNth === this.deleteCalls) return this.no(502, 'storage_unavailable', STORAGE_SENTENCE);
+				this.deleteRequests.push(keys as string[]);
+				const deleted: string[] = [];
+				const kept: string[] = [];
+				for (const key of keys as string[]) {
+					if (this.keepOnDelete.has(key)) kept.push(key);
+					else {
+						this.objects.delete(key);
+						if (!this.silentOnDelete.has(key)) deleted.push(key);
+					}
+				}
+				return Response.json({ deleted, kept });
 			}
 		}
 		return this.no(404, 'not_found', 'No such route.');
@@ -370,6 +399,80 @@ describe('the cloud bucket (Decision 21; Acceptance 16)', () => {
 		fake.down = true;
 		await assert.rejects(bucket().list('uploads/'), (e: unknown) => e instanceof BucketError && e.status === null && !e.message.includes(KEY));
 	});
+
+	test('delete: POST /v1/media/delete with the keys; what the cloud names as deleted is deleted, the rest is kept (media library Decision 18)', async () => {
+		for (const k of [A, B]) fake.seed(k, jpeg(10, 10));
+		fake.keepOnDelete.add(B);
+		const result = await bucket().delete([A, B, C]);
+		assert.deepEqual(result, { deleted: [A, C], kept: [B] }, 'C was never there: deleted');
+		assert.deepEqual(fake.calls, ['POST /v1/media/delete']);
+		assert.deepEqual(fake.deleteRequests, [[A, B, C]], 'keys relative to the site\'s folder, as the other routes take them');
+		assert.equal(fake.objects.has(A), false);
+		assert.equal(fake.objects.has(B), true);
+	});
+
+	test('delete: a key the answer does not name is kept, whatever it was asked for', async () => {
+		fake.seed(A, jpeg(10, 10));
+		fake.silentOnDelete.add(A);
+		assert.deepEqual(await bucket().delete([A, B]), { deleted: [B], kept: [A] });
+	});
+
+	test('delete: an empty list asks nothing', async () => {
+		assert.deepEqual(await bucket().delete([]), { deleted: [], kept: [] });
+		assert.deepEqual(fake.calls, []);
+	});
+
+	test('delete: more than 100 keys go in several calls of at most 100, and the answers are put together', async () => {
+		const keys = Array.from({ length: 250 }, (_, i) => `uploads/${i.toString(16).padStart(12, '0')}/n.jpg`);
+		for (const k of keys) fake.seed(k, jpeg(1, 1));
+		fake.keepOnDelete.add(keys[120]!);
+		const result = await bucket().delete(keys);
+		assert.deepEqual(fake.deleteRequests.map((r) => r.length), [100, 100, 50]);
+		assert.deepEqual(fake.deleteRequests.flat(), keys, 'in order, none twice');
+		assert.equal(result.deleted.length, 249);
+		assert.deepEqual(result.kept, [keys[120]]);
+		assert.equal(fake.objects.size, 1);
+	});
+
+	test('delete: a later call that fails leaves what the earlier ones did standing, and the rest is kept (nothing is thrown)', async () => {
+		const keys = Array.from({ length: 250 }, (_, i) => `uploads/${i.toString(16).padStart(12, '0')}/n.jpg`);
+		for (const k of keys) fake.seed(k, jpeg(1, 1));
+		fake.failDeleteNth = 2;
+		const result = await bucket().delete(keys);
+		assert.deepEqual(result.deleted, keys.slice(0, 100));
+		assert.deepEqual(result.kept, keys.slice(100));
+		assert.equal(fake.objects.size, 150);
+	});
+
+	test('delete: the first call failing is thrown as it is: the cloud\'s refusal as sent, an unreachable cloud as a BucketError', async () => {
+		fake.seed(A, jpeg(10, 10));
+		fake.failDeleteNth = 1;
+		await assert.rejects(bucket().delete([A]), (e: unknown) => e instanceof CloudRefusal && e.error === 'storage_unavailable' && e.message === STORAGE_SENTENCE);
+		fake.failDeleteNth = null;
+		fake.refuse.set('/v1/media/delete', { status: 400, error: 'bad_key', message: 'Not a key.' });
+		await assert.rejects(bucket().delete([A]), (e: unknown) => e instanceof CloudRefusal && e.error === 'bad_key');
+		fake.refuse.clear();
+		assert.equal(fake.objects.has(A), true, 'nothing was removed');
+		fake.down = true;
+		await assert.rejects(bucket().delete([A]), (e: unknown) => e instanceof BucketError && e.status === null && !e.message.includes(KEY));
+	});
+
+	test('the fake\'s route is the contract: 400 bad_request for 0 or 101 keys, 400 bad_key for a key not of the upload shape, refused whole', async () => {
+		const post = async (keys: unknown) => fake.fetch(`${CLOUD}/v1/media/delete`, { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: JSON.stringify({ keys }) });
+		fake.seed(A, jpeg(1, 1));
+		for (const keys of [[], Array.from({ length: 101 }, (_, i) => `uploads/${i.toString(16).padStart(12, '0')}/n.jpg`), 'x', [3]]) {
+			const res = await post(keys);
+			assert.equal(res.status, 400);
+			assert.equal(((await res.json()) as { error: string }).error, 'bad_request');
+		}
+		for (const bad of ['uploads/../x', 'sites/abc/uploads/aaaaaaaaaaaa/a.jpg', 'uploads/AAAAAAAAAAAA/a.jpg', 'uploads/aaaaaaaaaaaa/a']) {
+			const res = await post([A, bad]);
+			assert.equal(res.status, 400, bad);
+			assert.equal(((await res.json()) as { error: string }).error, 'bad_key');
+		}
+		assert.deepEqual(fake.deleteRequests, []);
+		assert.equal(fake.objects.has(A), true, 'A was in the refused requests, and stays');
+	});
 });
 
 describe('the upload route on a cloud site', () => {
@@ -425,5 +528,62 @@ describe('the upload route on a cloud site', () => {
 		assert.deepEqual(await full.json(), { error: LIMIT_SENTENCE });
 		assert.ok(logged.some((l) => l.includes('upload_limit')));
 		for (const line of logged) assert.ok(!line.includes(KEY) && !line.includes(PAIR.key) && !line.includes('X-Amz-Signature'));
+	});
+
+	test('Delete on a cloud site (media library Decisions 12a, 18): live mode deletes through the cloud, a refusal reaches the editor as sent, an unreachable cloud is "try again", local mode refuses', async () => {
+		// Its own folder, so this test's library (made once per process, as above) talks to this test's fake.
+		fake.settings = { ...fake.settings, folder: 'sites/m2b-delete/' };
+		await ensureCloudSettings(ENV);
+		const person = { email: 'aoife@example.com', name: 'Aoife' };
+		const logged: string[] = [];
+		const live = (): MediaContext => ({ ...ctx((l) => logged.push(l)), mode: 'live', person });
+		const post = (keys: string[]) => new Request('http://site.test/_caracms/media/delete', { method: 'POST', headers: { origin: 'http://site.test', 'content-type': 'application/json' }, body: JSON.stringify({ keys }) });
+		const K1 = 'uploads/111111111111/harbour.jpg';
+		const K2 = 'uploads/222222222222/kiln.png';
+		const K3 = 'uploads/333333333333/bench.jpg';
+		for (const k of [K1, K2, K3]) fake.seed(k, jpeg(10, 10), { 'x-amz-meta-w': '10', 'x-amz-meta-h': '10', 'x-amz-meta-name': 'a.jpg' });
+
+		const listed = await handleMedia(new Request('http://site.test/_caracms/media/images', { headers: { origin: 'http://site.test' } }), live());
+		const listing = (await listed.json()) as MediaImagesResponse;
+		assert.equal(listing.canDelete, true);
+		assert.deepEqual(listing.images.map((i) => i.key).sort(), [K1, K2, K3]);
+
+		const ok = await handleMedia(post([K1, 'uploads/../x']), live());
+		assert.equal(ok.status, 200);
+		const answer = (await ok.json()) as MediaDeleteResponse;
+		assert.deepEqual(answer.deleted, [K1]);
+		assert.deepEqual(answer.kept.map((k) => [k.key, k.reason]), [['uploads/../x', 'odd-key']]);
+		assert.deepEqual(fake.deleteRequests, [[K1]], 'the odd key never reached the cloud');
+		assert.equal(fake.objects.has(K1), false);
+		const after = (await (await handleMedia(new Request('http://site.test/_caracms/media/images', { headers: { origin: 'http://site.test' } }), live())).json()) as MediaImagesResponse;
+		assert.deepEqual(after.images.map((i) => i.key).sort(), [K2, K3], 'a fresh listing');
+
+		fake.keepOnDelete.add(K2);
+		const partial = (await (await handleMedia(post([K2, K3]), live())).json()) as MediaDeleteResponse;
+		assert.deepEqual(partial.deleted, [K3]);
+		assert.deepEqual(partial.kept.map((k) => [k.key, k.reason]), [[K2, 'bucket']]);
+		fake.keepOnDelete.clear();
+
+		fake.refuse.set('/v1/media/delete', { status: 502, error: 'storage_unavailable', message: STORAGE_SENTENCE });
+		const refused = await handleMedia(post([K2]), live());
+		assert.equal(refused.status, 502);
+		assert.deepEqual(await refused.json(), { error: STORAGE_SENTENCE, code: 'try-again' } satisfies MediaDeleteRefusal);
+		assert.ok(logged.some((l) => l.includes('storage_unavailable')));
+		for (const line of logged) assert.ok(!line.includes(KEY) && !line.includes(PAIR.key));
+		fake.refuse.clear();
+		assert.equal(fake.objects.has(K2), true);
+
+		fake.down = true;
+		const unreached = await handleMedia(post([K2]), live());
+		assert.equal(unreached.status, 502);
+		assert.equal(((await unreached.json()) as MediaDeleteRefusal).code, 'try-again');
+		assert.equal(fake.objects.has(K2), true);
+		fake.down = false;
+
+		// Local mode on the cloud's bucket is a real bucket: no Delete there.
+		const local = await handleMedia(post([K2]), ctx());
+		assert.equal(local.status, 403);
+		assert.equal(((await local.json()) as MediaDeleteRefusal).code, 'local');
+		assert.equal(fake.objects.has(K2), true);
 	});
 });

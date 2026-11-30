@@ -203,6 +203,8 @@ export class Library {
 	private readonly meta = new Map<string, ObjectMeta>();
 	/** This process's uploads since the listing now on its way began (null: none is on its way). */
 	private arriving: Map<string, BucketObject> | null = null;
+	/** Keys a delete was asked for since the listing now on its way began (null: none is on its way). */
+	private leaving: Set<string> | null = null;
 	/** Bumped by every delete: a listing that was on its way when one ran is used once and not kept. */
 	private deletes = 0;
 	/** Keys being deleted now, each with whether it went (two deletes of one key at once are one). */
@@ -221,6 +223,7 @@ export class Library {
 		if (!this.listing || this.now() - this.listing.at >= LISTING_TTL_MS) {
 			if (!this.loading) {
 				const arriving = (this.arriving = new Map<string, BucketObject>());
+				const leaving = (this.leaving = new Set<string>());
 				const deletes = this.deletes;
 				this.loading = this.bucket
 					.list(UPLOADS)
@@ -231,6 +234,7 @@ export class Library {
 						for (const [key, o] of arriving) if (!objects.has(key)) objects.set(key, o);
 						// A delete ran meanwhile: the bucket may have listed a key just before it went. Answer
 						// with this listing less what this process has since forgotten, and don't keep it.
+						for (const key of leaving) objects.delete(key);
 						const stale = deletes !== this.deletes;
 						this.listing = { at: stale ? Number.NEGATIVE_INFINITY : this.now(), objects };
 						return objects;
@@ -238,6 +242,7 @@ export class Library {
 					.finally(() => {
 						this.loading = null;
 						if (this.arriving === arriving) this.arriving = null;
+						if (this.leaving === leaving) this.leaving = null;
 					});
 			}
 			return [...(await this.loading).values()];
@@ -305,6 +310,7 @@ export class Library {
 		for (const key of keys) {
 			this.meta.delete(key);
 			this.arriving?.delete(key);
+			this.leaving?.add(key);
 			this.listing?.objects.delete(key);
 		}
 		if (this.listing) this.listing.at = Number.NEGATIVE_INFINITY;

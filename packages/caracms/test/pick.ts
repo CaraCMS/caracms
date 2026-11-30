@@ -232,6 +232,7 @@ const AREAS: Area[] = [
 			'editor/client/media/',
 			'editor/client/pane/levels/MediaLevel.tsx',
 			'editor/client/pane/levels/FileLevel.tsx',
+			'editor/client/pane/levels/MediaPanels.tsx',
 			'editor/client/fields/MediaField.tsx',
 			'editor/styles/levels/media.css',
 			'editor/styles/levels/files.css',
@@ -249,6 +250,7 @@ const AREAS: Area[] = [
 		],
 		tests: [
 			'media-*.browser.test.ts',
+			'media-delete-*.test.ts', // Delete's server tests (unit: run by test:unit; the picker only runs browser and visual files)
 			'alt-from.browser.test.ts',
 			'files.browser.test.ts',
 			'grid.browser.test.ts',

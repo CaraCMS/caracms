@@ -40,10 +40,6 @@ div.frow:hover{background:none}
 .kv .addr .ib{width:22px;height:22px;margin-top:-3px;flex:none}
 .uses .drow .meta{max-width:52%;overflow:hidden;text-overflow:ellipsis}
 .file-acts{display:flex;gap:var(--space-2);margin-top:var(--space-4)}
-.stage-lb .ftype{margin-bottom:var(--space-3);border-color:var(--bar-border-hover)}
-.stage-lb h2{margin:0;font-size:var(--text-lg);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-tight);color:var(--bar-text);overflow-wrap:anywhere;text-align:center}
-.stage-lb .fine{color:var(--bar-muted);font-size:var(--text-xs)}
-.stage-lb .btn{margin-top:var(--space-3);background:var(--bar-control);border-color:var(--bar-control);color:var(--bar-control-text)}
 
 /* A file in a link: what was picked, then how it opens. A PDF gets the toggle; anything else says it downloads */
 .lnk-row{display:flex;gap:var(--space-1-5);align-items:flex-start}

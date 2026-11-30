@@ -3,13 +3,12 @@
  * #library-upload, #library-image, #library-unused, #library-empty, #library-pick,
  * #library-pick-images, #library-picked-alt): `view.level === 'media'`.
  *
- * - **Browse** (Site-wide → Media): images and clips, newest first; Upload… and drops on
- *   the level or on the stage (shell/Stage.tsx dims the last page and makes it the big
- *   drop target); several files at once, each with real progress; a refused file says
- *   why, in red, until the library is left or a slot's picker opens. A tile opens its own
- *   level: the picture large on the stage, its facts, Replace… (media/ImageReplaceDialog.tsx:
- *   every use takes a new picture), where it's used (each a link to the document) and the alt
- *   text already used for it.
+ * - **Browse** (Site-wide → Media; media library Decisions 1 and 2): the library itself is on
+ *   the stage (media/LibraryStage.tsx), and this level is its detail panel. Nothing selected:
+ *   the summary (MediaPanels.tsx). One selected: its own level here, with its facts and size,
+ *   Replace… (media/ImageReplaceDialog.tsx: every use takes a new picture), Delete, where it's
+ *   used (each a link to the document) and the alt text already used for it. Several: how
+ *   many, their size, Delete (MediaPanels.tsx).
  * - **Pick** (a slot's Choose… or Replace…, `view.media.pick`): in place of the block's
  *   fields, the page left on the stage with the slot ringed (overlays/editor-marks.ts);
  *   one click places it (Decision 3's value through `pickMedia`, store.ts → place) and
@@ -17,7 +16,8 @@
  *   the order picked, and Done goes back, to the first row picked with no alt text (each
  *   is asked for in turn). A clip can be picked only once it can play.
  * - **Show unused** (on by default, remembered per browser) shows or hides what no
- *   document uses; what was uploaded in this tab always shows. **Nothing is ever deleted.**
+ *   document uses; what was uploaded in this tab always shows. That switch is the picker's;
+ *   the library on the stage has its own filter (All, Used, Unused).
  * - Last-known data while a refetch runs; no skeletons.
  * - **M6c G4: Files** (the mockup's #library-files, #library-unused, #file, #link-pick): a
  *   tab beside Images and Clips, each file a row (its type tile, name, type · size · date
@@ -38,6 +38,8 @@ import { getAtPath } from '../../../../fields.ts';
 import { fileAddress, fileKeyOf, isFileKey } from '../../../../files.ts';
 import { parseMedia } from '../../../../media-value.ts';
 import { FileLevel } from './FileLevel.tsx';
+import { LibrarySummary, SeveralSelected, useDeleteBlock } from './MediaPanels.tsx';
+import { ORIGINALS_LINE } from '../../media/LibraryStage.tsx';
 import { openDialog } from '../../documents/dialogs.tsx';
 import { FieldIcon } from '../../fields/parts.tsx';
 import { CurrentHead, DocumentsTab, GlobalNotes, LevelTab, RecentStrip, Trail } from '../parts.tsx';
@@ -87,9 +89,14 @@ export function MediaLevel() {
 		void media.loadClips();
 	}, [media]);
 	const state: MediaView = view ?? { pick: null, item: null, tab: 'images' };
+	const several = useStore(media.lib, (l) => l.sel.length >= 2 || (!!l.result && l.sel.length >= 1));
+	// A slot's picker: the library in the sidebar, as ever (Decision 1).
+	if (state.pick) return <LibraryLevel view={state} />;
+	// Managing: the library is on the stage, and this is its detail panel (Decision 2).
+	if (several) return <SeveralSelected />;
 	if (state.item && isFileKey(state.item)) return <FileLevel fileKey={state.item} />;
 	if (state.item) return <ItemLevel view={state} />;
-	return <LibraryLevel view={state} />;
+	return <LibrarySummary />;
 }
 
 export const timeZoneOf = (editor: ReturnType<typeof useEditor>) => editor.liveState.get().status?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -592,6 +599,28 @@ function ItemLevel({ view }: { view: MediaView }) {
 	const zone = timeZoneOf(editor);
 	const uses = x.usedIn;
 	const iconOf = (collection: string) => (collection === 'settings' ? 'gear' : collection === 'shared' ? 'shared' : editor.site.collections.find((c) => c.name === collection)?.kind === 'fields' ? 'case' : 'page');
+	return <ItemBody x={x} item={item} clip={clip} count={count} name={name} size={size} uploadedAt={uploadedAt} zone={zone} uses={uses} iconOf={iconOf} back={back} />;
+}
+
+/** The found item's level (apart, so its Delete can read the stores it needs once there is an item). */
+function ItemBody(props: {
+	x: LibraryImage | LibraryClip;
+	item: string;
+	clip: boolean;
+	count: number;
+	name: string;
+	size: string;
+	uploadedAt: string | null;
+	zone: string;
+	uses: LibraryImage['usedIn'];
+	iconOf: (collection: string) => string;
+	back: () => void;
+}) {
+	const { x, item, clip, count, name, size, uploadedAt, zone, uses, iconOf, back } = props;
+	const editor = useEditor();
+	const documents = useStore(editor.documents);
+	const del = useDeleteBlock(x);
+	const bytes = 'key' in x ? fileSize(x.bytes) : '';
 	return (
 		<>
 			<Trail>
@@ -612,12 +641,19 @@ function ItemLevel({ view }: { view: MediaView }) {
 						{uploadedAt ? when(uploadedAt, zone, new Date().toISOString()) : 'Not known'}
 						{'key' in x && x.by && x.by !== 'setup' ? ` by ${x.by}` : ''}
 					</dd>
-					{size ? (
+					{size || bytes ? (
 						<>
 							<dt>Size</dt>
-							<dd>
-								{size} pixels{'key' in x ? '' : `, ${fmtDur(x.duration)}`}
-							</dd>
+							{'key' in x ? (
+								<dd data-media-size="">
+									{[size, bytes].filter(Boolean).join(' · ')}
+									<span className="kv-note">Original kept. {ORIGINALS_LINE}</span>
+								</dd>
+							) : (
+								<dd>
+									{size} pixels, {fmtDur(x.duration)}
+								</dd>
+							)}
 						</>
 					) : null}
 					<dt>{clip ? 'Playback ID' : 'Key'}</dt>
@@ -631,8 +667,10 @@ function ItemLevel({ view }: { view: MediaView }) {
 							<FieldIcon name="swap" size="sm" />
 							Replace…
 						</button>
+						{del.button}
 					</div>
 				) : null}
+				{del.why}
 				<p className="sec-h">{uses.length ? `Used on ${uses.length}` : 'Not used anywhere'}</p>
 				{uses.length ? (
 					<div className="uses">

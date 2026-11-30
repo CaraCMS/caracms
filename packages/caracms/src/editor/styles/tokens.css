@@ -148,6 +148,13 @@
   --tree-twisty:16px; --tree-indent:16px;
   /* Media (M5b): a slot's thumbnail, the library's grid (columns at the sidebar's width), the focal point's ring */
   --thumb-w:64px; --thumb-h:48px; --lib-cols:3; --focal-ring:22px; --focal-max-h:220px;
+  /* The library on the stage (media library): the head's side padding (the grid lines up with it), the toolbar's one
+     height, a tile's narrowest (7 across at a 1440 window, 5 at 1100) and a clip's (16:9), the padding round a tile's
+     picture (the wash and the ring sit there), the gap between tiles, the checkbox, how many lines a name takes, the
+     file rows' columns (check, tile, name, type, size, uploaded, used) and the several-selected panel's thumbnails */
+  --lib-pad-x:var(--space-6); --lib-tool-h:30px; --lib-tile-min:140px; --lib-clip-min:208px; --lib-tile-pad:var(--space-1-5);
+  --lib-gap:var(--space-1); --lib-check:20px; --lib-name-lines:2; --lib-mosaic-cols:4;
+  --lib-file-cols:var(--lib-check) var(--ftype-w) minmax(0,1fr) 84px 76px 112px 116px;
   /* The grid (M6c G5): a card's narrowest width (the stage fits as many as it can), the gaps, the card's own padding,
      the text card's paper and the picture's box while its image is on its way (the ratio is the collection's, set inline) */
   --card-min:208px; --card-gap-x:var(--space-3); --card-gap-y:var(--space-4); --card-pad:var(--space-1-5);

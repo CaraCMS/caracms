@@ -38,7 +38,7 @@ export function Stage() {
 	// a page under it (none to show) does the last page stay dimmed, with a way back (M5a's #settings).
 	const overPage = useStore(editor.over, (o) => !!o);
 	const settingsAside = useStore(editor.doc.state, (s) => s.document.kind === 'settings') && !overPage;
-	// M5b: the library (browsing, not a slot's picker) has no page of its own either: the last page, dimmed, is its drop target.
+	// Media library Decision 1: the library (managing, not a slot's picker) takes the preview's place, as the table does.
 	const library = useStore(editor.view, (v) => v.level === 'media' && !v.media?.pick);
 	// M6: the inbox has no page either: the last page, dimmed, with a submission's sheet over it.
 	const inbox = useStore(editor.view, (v) => v.level === 'submissions');
@@ -46,8 +46,8 @@ export function Stage() {
 	const tableOf = useTableCollection();
 	// Arrange pages (Decision 16): the arrange screen takes the preview's place.
 	const arrange = useStore(editor.view, (v) => v.level === 'arrange');
-	const table = !!tableOf && !arrange;
-	const aside = !table && !arrange && (settingsAside || library || inbox);
+	const table = !!tableOf && !arrange && !library;
+	const aside = !table && !arrange && !library && (settingsAside || inbox);
 	const showing = useStore(editor.previewStatus, (s) => s.showing);
 	const documents = useStore(editor.documents);
 	const back = documents.find((d) => d.collection === showing.collection && d.path === showing.path);
@@ -81,15 +81,13 @@ export function Stage() {
 		return () => clearTimeout(timer);
 	}, [painted]);
 
-	const className = ['stage', !painted && 'unpainted', fading && 'painting', aside && 'is-aside', table && 'is-table', arrange && 'is-arrange'].filter(Boolean).join(' ');
+	const className = ['stage', !painted && 'unpainted', fading && 'painting', aside && 'is-aside', table && 'is-table', arrange && 'is-arrange', library && 'is-lib'].filter(Boolean).join(' ');
 	return (
 		<main ref={stage} className={className} id="stage" aria-label="Preview of the page" data-painted={painted ? 'true' : 'false'}>
 			{/* Before the frames, as the mockup's: over the held page while a document has none of its own (Site Settings). */}
 			<div className="stage-aside" id="stage-aside" inert={!aside} data-stage-aside={aside ? '' : undefined}>
 				{inbox ? (
 					<InboxStage back={backLabel} onBack={() => void editor.openDocument(showing)} />
-				) : library ? (
-					<LibraryStage back={backLabel} onBack={() => void editor.openDocument(showing)} />
 				) : aside ? (
 					<div className="in">
 						<Icon name="gear" />
@@ -105,6 +103,7 @@ export function Stage() {
 				{tableOf ? <CollectionTable collection={tableOf} /> : null}
 			</div>
 			{arrange ? <ArrangeStage /> : null}
+			{library ? <LibraryStage /> : null}
 			{WIDTHS.map((w) => {
 				const box = layout?.[w];
 				const on = w === width;
@@ -117,7 +116,7 @@ export function Stage() {
 						style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : undefined}
 					>
 						<iframe
-							inert={aside || table || arrange || undefined}
+							inert={aside || table || arrange || library || undefined}
 							ref={(el) => {
 								iframes.current[w] = el;
 							}}

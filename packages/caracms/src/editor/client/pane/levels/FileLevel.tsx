@@ -2,13 +2,14 @@
  * A file's own level in the library (M6c G4, Decision 8; the mockup's #file): what it is,
  * its address (copyable: what a link stores, M6c →
  * Decision 3), every document that links to it (by schema, the listing's `usedIn`, each a
- * link to the document), and Replace… (media/ReplaceDialog.tsx, Decision 9). The stage shows the
- * file large with Open in a new tab (media/LibraryStage.tsx).
+ * link to the document), Replace… (media/ReplaceDialog.tsx, Decision 9) and Delete
+ * (MediaPanels.tsx → useDeleteBlock; media library Decision 14: only for a file nothing
+ * links to). The library itself is on the stage beside this level (media/LibraryStage.tsx).
  *
- * Nothing is deleted from the library: Replace… moves every link to a new version, and
- * this file stays at its address.
+ * Replace… moves every link to a new version, and this file stays at its address until
+ * it's deleted.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { openDialog } from '../../documents/dialogs.tsx';
 import { fileAddress, fileTypeOf } from '../../../../files.ts';
 import { useEditor, useStore } from '../../context.tsx';
@@ -17,14 +18,14 @@ import { when } from '../../live/format.ts';
 import { fileSize, mediaFor } from '../../media/store.ts';
 import { Icon } from '../../shell/Icons.tsx';
 import { CurrentHead, DocumentsTab, GlobalNotes, LevelTab, RecentStrip, Trail } from '../parts.tsx';
+import type { LibraryFile } from '../../../types.ts';
 import { timeZoneOf } from './MediaLevel.tsx';
+import { useDeleteBlock } from './MediaPanels.tsx';
 
 export function FileLevel({ fileKey }: { fileKey: string }) {
 	const editor = useEditor();
 	const media = mediaFor(editor);
 	const files = useStore(media.files, (l) => l.list);
-	const documents = useStore(editor.documents);
-	const [copied, setCopied] = useState(false);
 	const back = () => editor.goUp();
 	const file = files?.find((f) => f.key === fileKey) ?? null;
 	const name = file?.name ?? fileKey.slice(fileKey.lastIndexOf('/') + 1);
@@ -46,6 +47,14 @@ export function FileLevel({ fileKey }: { fileKey: string }) {
 			</>
 		);
 	}
+	return <FileBody file={file} head={head} />;
+}
+
+function FileBody({ file, head }: { file: LibraryFile; head: (sub?: string) => ReactNode }) {
+	const editor = useEditor();
+	const documents = useStore(editor.documents);
+	const [copied, setCopied] = useState(false);
+	const del = useDeleteBlock(file);
 	const type = fileTypeOf(file.key);
 	const address = fileAddress(file.key);
 	const size = fileSize(file.bytes);
@@ -105,7 +114,9 @@ export function FileLevel({ fileKey }: { fileKey: string }) {
 						<Icon name="ext" size="sm" />
 						Open
 					</a>
+					{del.button}
 				</div>
+				{del.why}
 				<p className="sec-h" style={{ marginTop: 'var(--space-5)' }}>
 					{uses.length ? `Linked from ${uses.length}` : 'Nothing links to it'}
 				</p>

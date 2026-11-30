@@ -13,10 +13,15 @@
  *   media.showUnused                the unused toggle, remembered per browser (localStorage)
  *   media.placed                    the last placement, for Phase 4's ask for alt text
  *   media.refused                   the library's refused files, kept while the library is open
+ *   media.lib                       the library on the stage (media library Decisions 3 to 6): find, order, show
+ *                                   and the selection, with `setLib`, `select`, `selectAll`, `clearSelection`
+ *   media.remove(ids)               Delete (Decisions 12 to 15): this tab's unsent edits first, then the server
+ *                                   decides key by key; what went leaves the lists, what stayed stays selected
  *
  * - **Signing never reaches the browser**: every image URL here is one the server signed
  *   (the listing's `thumbnail`, or the thumbnail route's redirect, `thumbnailSrc`).
- * - **Nothing is ever deleted**, here or on the server. Remove in a slot only clears it.
+ * - **Remove in a slot only clears it.** Deleting is the library's own (Site-wide → Media),
+ *   for an image or a file nothing uses, and the server decides (media library Decision 12).
  * - **Several files dropped on one slot**: the first the slot takes is placed, the rest go
  *   to the library. A clip on an image-only slot, alone, gets Decision 6's sentence.
  * - **A clip is placeable only when it can play** (`LibraryClip.ready`: the asset and its
@@ -28,6 +33,7 @@ import { getAtPath } from '../../../fields.ts';
 import { fileTypeOf } from '../../../files.ts';
 import { pickMedia, type MediaOnly, type MediaValue } from '../../../media-value.ts';
 import {
+	MEDIA_DELETE_MAX,
 	MEDIA_ENDPOINTS,
 	MEDIA_NAME_HEADER,
 	VIDEO_ON_IMAGE_SLOT_MESSAGE,
@@ -35,6 +41,8 @@ import {
 	type LibraryFile,
 	type LibraryImage,
 	type MediaClipsResponse,
+	type MediaDeleteKept,
+	type MediaDeleteResponse,
 	type MediaFileUploadResponse,
 	type MediaImagesResponse,
 	type MediaUnset,
@@ -42,7 +50,9 @@ import {
 	type VideoUploadResponse,
 	type VideoUploadStatus,
 } from '../../types.ts';
+import { post } from '../documents/actions.ts';
 import type { Editor } from '../editor.ts';
+import { clickSelection, isReady, itemId, shownItems, type LibItem, type LibOrder, type LibShow, type LibTab } from './library-view.ts';
 import { createStore, type Store } from '../state/store.ts';
 
 /** A slot: the host's scope (a block's key, or a form's) and a dotted path in it. */
@@ -118,6 +128,34 @@ export interface Placed {
 	multi: boolean;
 }
 
+/** One item a delete left in the library, with the server's reason. */
+export interface KeptItem extends MediaDeleteKept {
+	name: string;
+}
+
+/** What a delete did (Decision 15): how many went, and each one that stayed. */
+export interface DeleteOutcome {
+	deleted: string[];
+	kept: KeptItem[];
+}
+
+export type DeleteAnswer =
+	| { ok: true; outcome: DeleteOutcome }
+	/** `unsent`: this tab holds edits the server hasn't got (Decision 13). `try-again`: nothing was deleted, or nothing is known to be. */
+	| { ok: false; code: 'unsent' | 'try-again'; error: string };
+
+/** The library on the stage: what narrows and orders it, and what's selected (per tab; dropped on leaving it). */
+export interface LibraryState {
+	q: string;
+	order: LibOrder;
+	show: LibShow;
+	sel: string[];
+	/** The last item clicked: a Shift-click's range starts here. */
+	anchor: string | null;
+	/** The last bulk delete's result, shown at the top of the several-selected panel until the selection changes. */
+	result: DeleteOutcome | null;
+}
+
 export interface MediaLibrary {
 	images: Store<Listing<LibraryImage>>;
 	clips: Store<Listing<LibraryClip>>;
@@ -132,6 +170,21 @@ export interface MediaLibrary {
 	/** Keys (and `clip:<asset id>`) uploaded in this tab: always shown, marked "Just added" (a file "Just uploaded"). */
 	fresh: Store<ReadonlySet<string>>;
 	placed: Store<Placed | null>;
+	/** Media library Decision 12a: false in local mode on a real bucket, where nothing can be deleted. */
+	canDelete: Store<boolean>;
+	lib: Store<LibraryState>;
+	/** Uploaded in this tab since the library opened (Decision 6): first and marked "Just added", until the library is left. */
+	libFresh: Store<ReadonlySet<string>>;
+	/** The current tab's items as the stage lists them (found, filtered, ordered, the fresh ones first). */
+	shown(tab: LibTab): LibItem[];
+	/** Find, order or show changed: what's no longer listed leaves the selection (Decision 5). */
+	setLib(patch: Partial<Pick<LibraryState, 'q' | 'order' | 'show'>>): void;
+	select(id: string, how?: { meta?: boolean; shift?: boolean; checkbox?: boolean }): void;
+	/** A range from the keyboard (Shift and an arrow): exactly these. */
+	selectRange(ids: readonly string[]): void;
+	selectAll(): void;
+	clearSelection(): void;
+	remove(ids: readonly string[]): Promise<DeleteAnswer>;
 	loadImages(): Promise<void>;
 	loadClips(): Promise<void>;
 	/** Upload files: into `slot` (the first it takes), the rest into the library. */
@@ -195,6 +248,8 @@ const UPLOAD_POLL_MS = 2000;
 const ASSET_POLL_MS = 3000;
 const LIBRARY_POLL_MS = 3000;
 const UNUSED_KEY = (site: string) => `caracms:media-show-unused:${site}`;
+/** The library's own filter (media library Decision 3), apart from the picker's switch above. */
+const SHOW_KEY = (site: string) => `caracms:media-library-show:${site}`;
 
 const FAILED_REACH = "The upload didn't reach the server, so nothing was stored. Try again.";
 
@@ -211,6 +266,9 @@ export function mediaFor(editor: Editor): MediaLibrary {
 	const fresh = createStore<ReadonlySet<string>>(new Set());
 	const placed = createStore<Placed | null>(null);
 	const showUnused = createStore<boolean>(readShowUnused(editor.site.storageKey));
+	const canDelete = createStore<boolean>(true);
+	const lib = createStore<LibraryState>({ q: '', order: 'new', show: readLibraryShow(editor.site.storageKey), sel: [], anchor: null, result: null });
+	const libFresh = createStore<ReadonlySet<string>>(new Set());
 	const cancels = new Map<string, () => void>();
 	let n = 0;
 	let placedN = 0;
@@ -239,6 +297,8 @@ export function mediaFor(editor: Editor): MediaLibrary {
 				}
 				images.set({ list: body.images, unset: null, error: null });
 				files.set({ list: body.files ?? [], unset: null, error: null });
+				canDelete.set(body.canDelete !== false);
+				pruneSelection();
 			} catch {
 				images.update({ error: "Can't reach the server for the library." });
 				files.update({ error: "Can't reach the server for the library." });
@@ -289,7 +349,58 @@ export function mediaFor(editor: Editor): MediaLibrary {
 		const left = before.level === 'media' && view.level !== 'media';
 		const picking = !!view.media?.pick && !before.media?.pick;
 		if ((left || picking) && refused.get().length) refused.set([]);
+		// The library on the stage (media library Decisions 5 and 6): the selection is per tab and goes
+		// with the tab or the library; so do the "Just added" marks. One selected item is `view.media.item`.
+		const browsing = view.level === 'media' && !view.media?.pick;
+		const was = before.level === 'media' && !before.media?.pick;
+		if (was && !browsing) {
+			lib.update({ q: '', sel: [], anchor: null, result: null });
+			if (libFresh.get().size) libFresh.set(new Set());
+			return;
+		}
+		if (!browsing) return;
+		if (was && view.media?.tab !== before.media?.tab) {
+			if (lib.get().sel.length || lib.get().result) lib.update({ sel: [], anchor: null, result: null });
+			if (view.media?.item) editor.view.update({ media: { ...view.media, item: null } });
+			return;
+		}
+		const item = view.media?.item ?? null;
+		const { sel } = lib.get();
+		const one = sel.length === 1 ? sel[0]! : null;
+		if (item === one) return;
+		if (item) lib.update({ sel: [item], anchor: item, result: null });
+		else if (one) lib.update({ sel: [], anchor: null, result: null });
 	});
+
+	const tabOf = (): LibTab => editor.view.get().media?.tab ?? 'images';
+	const listOf = (tab: LibTab): LibItem[] => (tab === 'images' ? images.get().list : tab === 'clips' ? clips.get().list : files.get().list) ?? [];
+	const shown = (tab: LibTab): LibItem[] => {
+		const { q, order, show } = lib.get();
+		return shownItems(listOf(tab), tab, { q, order, show, fresh: libFresh.get() });
+	};
+	const selectable = () => shown(tabOf()).filter(isReady).map(itemId);
+	/** One selected item is the view's `item` (its own level in the sidebar); none or several, none. */
+	const syncItem = () => {
+		const view = editor.view.get();
+		if (view.level !== 'media' || view.media?.pick) return;
+		const { sel } = lib.get();
+		const item = sel.length === 1 ? sel[0]! : null;
+		const media = view.media ?? { pick: null, item: null, tab: 'images' as const };
+		if ((media.item ?? null) !== item) editor.view.update({ media: { ...media, item } });
+	};
+	const setSelection = (sel: string[], anchor: string | null, result: DeleteOutcome | null = null) => {
+		lib.update({ sel, anchor, result });
+		syncItem();
+	};
+	/** What find or the filter hides, or a delete took, leaves the selection: nothing unseen can be deleted. */
+	function pruneSelection() {
+		const state = lib.get();
+		if (state.sel.length === 0) return;
+		const ids = selectable();
+		const sel = state.sel.filter((id) => ids.includes(id));
+		if (sel.length === state.sel.length) return;
+		setSelection(sel, state.anchor && ids.includes(state.anchor) ? state.anchor : (sel[0] ?? null), sel.length ? state.result : null);
+	}
 
 	// M6c G4 (Decision 10): the first time an opened document holds a /files/ link, the library
 	// is read once (the server answers from its cached listing), so its file keys can say which
@@ -318,7 +429,53 @@ export function mediaFor(editor: Editor): MediaLibrary {
 			else next.delete(slotKey(slot));
 			return next;
 		});
-	const markFresh = (id: string) => fresh.set((set) => new Set([...set, id]));
+	const markFresh = (id: string) => {
+		fresh.set((set) => new Set([...set, id]));
+		const view = editor.view.get();
+		if (view.level === 'media' && !view.media?.pick) libFresh.set((set) => new Set([...set, id]));
+	};
+
+	async function remove(ids: readonly string[]): Promise<DeleteAnswer> {
+		// Decision 13: this tab's own unsent edits go first, as Replace… does (a slot cleared a second ago must have landed).
+		await editor.keeper?.flush().catch(() => undefined);
+		const keep = editor.keeper?.status.get();
+		if (keep && keep.state !== 'kept') {
+			const n = keep.unsent ?? 0;
+			return { ok: false, code: 'unsent', error: n > 1 ? `Your last ${n} changes haven't reached the server yet` : n === 1 ? "Your last change hasn't reached the server yet" : "This tab has changes that haven't reached the server yet" };
+		}
+		const names = new Map([...(images.get().list ?? []), ...(files.get().list ?? [])].map((x) => [x.key, x.name]));
+		const nameOf = (key: string) => names.get(key) ?? key.slice(key.lastIndexOf('/') + 1);
+		const outcome: DeleteOutcome = { deleted: [], kept: [] };
+		let failure: string | null = null;
+		// Decision 15: any number can be selected; the routes take 100 at a time.
+		for (let at = 0; at < ids.length; at += MEDIA_DELETE_MAX) {
+			const keys = ids.slice(at, at + MEDIA_DELETE_MAX);
+			const answer = await post<MediaDeleteResponse>(editor, MEDIA_ENDPOINTS.delete, { keys });
+			if (!answer.ok) {
+				failure = answer.status === 401 ? 'You were signed out, so nothing was deleted. Sign in again, then delete it.' : answer.error;
+				for (const key of ids.slice(at)) outcome.kept.push({ key, name: nameOf(key), reason: 'bucket', message: 'Not deleted: the request stopped before it. Try again in a moment.' });
+				break;
+			}
+			outcome.deleted.push(...answer.body.deleted);
+			for (const kept of answer.body.kept) outcome.kept.push({ ...kept, name: nameOf(kept.key) });
+		}
+		// Whatever happened, the next listing is the bucket's truth (Decision 17a).
+		const gone = new Set(outcome.deleted);
+		if (gone.size) {
+			images.update({ list: (images.get().list ?? []).filter((x) => !gone.has(x.key)) });
+			files.update({ list: (files.get().list ?? []).filter((x) => !gone.has(x.key)) });
+			fresh.set((set) => new Set([...set].filter((id) => !gone.has(id))));
+			libFresh.set((set) => new Set([...set].filter((id) => !gone.has(id))));
+		}
+		void loadImages();
+		if (failure && outcome.deleted.length === 0) return { ok: false, code: 'try-again', error: failure };
+		const stay = outcome.kept.map((k) => k.key);
+		const ids2 = selectable();
+		const sel = stay.filter((id) => ids2.includes(id));
+		// One item's refusal is a dialog of its own; a bulk result is the panel's note.
+		setSelection(sel, sel[0] ?? null, ids.length > 1 && outcome.kept.length ? outcome : null);
+		return { ok: true, outcome };
+	}
 
 	function place(slot: SlotTarget, entry: LibraryImage | LibraryClip): boolean {
 		if (editor.access.get().readOnly) return false;
@@ -425,7 +582,7 @@ export function mediaFor(editor: Editor): MediaLibrary {
 			// M6c G4: a file. Into the library under Files; a slot says where it went (a slot never takes a file).
 			addFile(sent.file);
 			if (slot) noteSlot(slot, FILE_ON_SLOT);
-			else if (editor.view.get().level === 'media' && !editor.view.get().media?.pick) editor.view.update({ media: { ...(editor.view.get().media ?? { pick: null, item: null, tab: 'files' }), tab: 'files' } });
+			// (The library on the stage changes tab when the files are dropped, not when one lands: `upload`, below.)
 		});
 	}
 
@@ -551,6 +708,40 @@ export function mediaFor(editor: Editor): MediaLibrary {
 		showUnused,
 		fresh,
 		placed,
+		canDelete,
+		lib,
+		libFresh,
+		shown,
+		setLib(patch) {
+			lib.update(patch);
+			if (patch.show !== undefined) {
+				try {
+					window.localStorage.setItem(SHOW_KEY(editor.site.storageKey), patch.show);
+				} catch {
+					/* the filter still works for this tab */
+				}
+			}
+			pruneSelection();
+		},
+		select(id, how = {}) {
+			const state = lib.get();
+			const multi = tabOf() !== 'clips' && canDelete.get();
+			const next = clickSelection(state, selectable(), id, { ...how, multi });
+			setSelection(next.sel, next.anchor);
+		},
+		selectRange(ids) {
+			const allowed = selectable();
+			setSelection(ids.filter((id) => allowed.includes(id)), lib.get().anchor);
+		},
+		selectAll() {
+			if (tabOf() === 'clips' || !canDelete.get()) return;
+			const ids = selectable();
+			setSelection(ids, lib.get().anchor ?? ids[0] ?? null);
+		},
+		clearSelection() {
+			if (lib.get().sel.length || lib.get().result) setSelection([], null);
+		},
+		remove,
 		loadImages,
 		loadClips,
 		upload(files, slot = null) {
@@ -580,8 +771,16 @@ export function mediaFor(editor: Editor): MediaLibrary {
 				// The library's own: an image to the bucket (the server says why one is refused), a clip to Mux.
 				if (kind === 'clip') {
 					startClip(file, null);
-					if (editor.view.get().level === 'media') editor.view.update({ media: { ...(editor.view.get().media ?? { pick: null, item: null, tab: 'clips' }), tab: 'clips' } });
+					// A picker follows a clip to its tab, as ever. The library on the stage changes tab only when
+					// nothing dropped belongs to the one showing (media library Decision 6, below).
+					if (editor.view.get().level === 'media' && editor.view.get().media?.pick) editor.view.update({ media: { ...editor.view.get().media!, tab: 'clips' } });
 				} else startImage(file, null);
+			}
+			const view = editor.view.get();
+			if (!slot && view.level === 'media' && !view.media?.pick) {
+				const tabs = files.map((file) => fileKind(file)).map((kind): LibTab => (kind === 'clip' ? 'clips' : kind === 'file' ? 'files' : 'images'));
+				const now = view.media?.tab ?? 'images';
+				if (tabs.length && !tabs.includes(now)) editor.view.update({ media: { ...(view.media ?? { pick: null, item: null, tab: now }), tab: tabs[0]!, item: null } });
 			}
 			if (slot && !slotTaken && refusedAtSlot) noteSlot(slot, refusedAtSlot);
 		},
@@ -629,6 +828,23 @@ export function mediaFor(editor: Editor): MediaLibrary {
 	};
 	made.set(editor, library);
 	return library;
+}
+
+/**
+ * The library's filter (media library Decision 3): remembered per browser under its own key, seeded
+ * once from the picker's Show unused (off becomes Used). The picker's stored value is never written here.
+ */
+function readLibraryShow(site: string): LibShow {
+	try {
+		if (typeof window === 'undefined') return 'all';
+		const own = window.localStorage.getItem(SHOW_KEY(site));
+		if (own === 'all' || own === 'used' || own === 'unused') return own;
+		const seeded: LibShow = window.localStorage.getItem(UNUSED_KEY(site)) === '0' ? 'used' : 'all';
+		window.localStorage.setItem(SHOW_KEY(site), seeded);
+		return seeded;
+	} catch {
+		return 'all';
+	}
 }
 
 /** Show unused: on by default (Decision 7), remembered per browser. */

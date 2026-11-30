@@ -440,12 +440,14 @@ describe('GET /_caracms/media/images', () => {
 		const uses = await mediaUses(localDraftsStore(site), site);
 		assert.equal((await library.images(MEMORY_MEDIA as never, uses)).length, 1);
 		bucket.seed(B, { w: 1, h: 1 }); // from another place the site runs
+		// An upload this process made: in the bucket (as storeUpload leaves it) and added to the library at once.
+		bucket.objects.set(D, { body: null, meta: { w: 2, h: 2, name: 'd.jpg', by: null, contentType: 'image/jpeg', lastModified: new Date(clock.t).toISOString(), size: 3 } });
 		library.added(D, { w: 2, h: 2, name: 'd.jpg', by: null, contentType: 'image/jpeg', lastModified: new Date(clock.t).toISOString(), size: 3 });
 		assert.deepEqual((await library.images(MEMORY_MEDIA as never, uses)).map((i) => i.key).sort(), [A, D], 'own upload at once; the other place\'s not yet');
 		clock.t += 60_000;
 		assert.deepEqual((await library.images(MEMORY_MEDIA as never, uses)).map((i) => i.key).sort(), [A, B, D], 'within a minute');
 		assert.equal(bucket.calls.filter((c) => c.startsWith('list:')).length, 2);
-		assert.equal(bucket.calls.filter((c) => c === `head:${A}`).length, 1, 'a key never changes, so its metadata is read once');
+		assert.equal(bucket.calls.filter((c) => c === `head:${A}`).length, 1, 'a key never changes what it points at, so its metadata is read once');
 	});
 
 	test('unconfigured: 503 with the sentence naming what\'s missing; memory mode is refused in production', async () => {

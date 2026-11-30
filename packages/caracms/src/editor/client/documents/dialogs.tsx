@@ -11,6 +11,8 @@
  *   openDialog(editor, { kind: 'move', ref })                       Change address… (pre-M7 item 8)
  *   openDialog(editor, { kind: 'rename' })                          Rename… on the open document
  *   openDialog(editor, { kind: 'replace', key })                    Replace… on a file (M6c G4, media/ReplaceDialog.tsx) or an image (media/ImageReplaceDialog.tsx)
+ *   openDialog(editor, { kind: 'media-delete', keys })              Delete… in the library (media/DeleteDialog.tsx)
+ *   openDialog(editor, { kind: 'media-delete-refused', kept })      one item the server kept: still used, or still published
  *   openDialog(editor, { kind: 'discard', file })                   Discard changes… (live mode: back to what's live)
  *
  * Esc closes the dialog only (the editor's own Esc, going up a level, doesn't run).
@@ -32,6 +34,8 @@ import { INSIDE_CLOSE, InsidePicker } from './InsidePicker.tsx';
 import { addressFor, addressesMoving, andList, createDocument, deleteDocument, discardWording, insideOptions, moveDocument, pagesUnder, singular } from './actions.ts';
 import { filesLabel, inboxFor } from '../inbox/store.ts';
 import { ImageReplaceDialog } from '../media/ImageReplaceDialog.tsx';
+import { MediaDeleteDialog, MediaDeleteRefused } from '../media/DeleteDialog.tsx';
+import type { KeptItem } from '../media/store.ts';
 import { ReplaceDialog } from '../media/ReplaceDialog.tsx';
 import { isFileKey } from '../../../files.ts';
 
@@ -50,6 +54,8 @@ export type Dialog =
 	| { kind: 'sub-delete'; id: string; who: string; files: number }
 	/** M6c G4 Decision 9: Replace… on a file in the library (its key). */
 	| { kind: 'replace'; key: string }
+	| { kind: 'media-delete'; keys: string[] }
+	| { kind: 'media-delete-refused'; kept: KeptItem }
 	/** Arrange pages (Decision 15): leaving the screen with something arranged; `go` leaves, dropping it. */
 	| { kind: 'arrange-leave'; go: () => void }
 	/** Discard changes (live mode): a waiting document, by its file, back to what's live. */
@@ -92,6 +98,10 @@ export function DocumentDialogs() {
 			return <DeleteSubmission key={dialog.id} {...dialog} />;
 		case 'replace':
 			return isFileKey(dialog.key) ? <ReplaceDialog key={dialog.key} fileKey={dialog.key} /> : <ImageReplaceDialog key={dialog.key} imageKey={dialog.key} />;
+		case 'media-delete':
+			return <MediaDeleteDialog key={dialog.keys.join('\n')} keys={dialog.keys} />;
+		case 'media-delete-refused':
+			return <MediaDeleteRefused kept={dialog.kept} />;
 		case 'arrange-leave':
 			return <LeaveArrange go={dialog.go} />;
 		case 'discard':
@@ -104,7 +114,7 @@ export function DocumentDialogs() {
  * something, warn when it refuses (the thing can't be deleted yet), none otherwise. The tone's
  * class draws the needs-you frame. A new dialog takes a tone by the same test.
  */
-const TONES: Record<string, 'danger' | 'warn'> = { delete: 'danger', 'sub-delete': 'danger', discard: 'danger', 'arrange-leave': 'danger', 'in-use': 'warn', holds: 'warn', 'is-default': 'warn' };
+const TONES: Record<string, 'danger' | 'warn'> = { delete: 'danger', 'sub-delete': 'danger', discard: 'danger', 'arrange-leave': 'danger', 'media-delete': 'danger', 'media-delete-refused': 'warn', 'in-use': 'warn', holds: 'warn', 'is-default': 'warn' };
 
 /** The dialog frame: the scrim, focus on its first control, Esc closing it alone, focus back where it was. */
 /**

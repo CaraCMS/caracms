@@ -67,6 +67,30 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### 0.23.0
+
+- **Breaks:** nothing. Nothing in content or on a public page changes.
+- **Run:** nothing.
+- **Shows:** Site-wide → Media opens a full-screen library in place of the page: a big grid
+  with names, sizes and a size line, find, sort and a Show filter, and a detail panel for the
+  item selected. Picking a picture from a slot still opens the library in the sidebar. The
+  live editor gains **Delete** for images and files (one or several): it refuses anything still
+  used in a draft or on the published site, and says where. Local dev on a real bucket shows
+  no Delete ("Delete works in the live editor."). Clips can't be deleted yet.
+- **Adopt:** on a Starlight site only. The docs kit gains a seventh block, code (Starlight's
+  `<Code>`, with a language and an optional file name), and Home's tab title is the site's name
+  once. A site with its own `src/starlight-kit/` keeps its copy; to take these, re-copy the kit
+  (caracms-starlight → the copy step, keeping the site's own changes), then `caracms schemas`.
+- **Adopt:** the mode called self-hosted is now **standalone** everywhere: `caracms init
+  --standalone`, `services: 'standalone'`. The old spelling still works, so renaming it in
+  `caracms.config.ts` is optional.
+- **Worth knowing:** on a standalone site, Delete removes objects from the site's own media
+  bucket, so the bucket's key needs delete rights; with a key that can only read and write,
+  nothing is removed and Delete says to try again. On a cloud site, the cloud does the delete.
+- **Worth knowing:** caracms-tina now converts any Tina site on Astro (Markdown and MDX with
+  YAML frontmatter, not only JSON). create-caracms 0.3.1 passes `--standalone` to `caracms
+  init`, so it needs caracms 0.23.0 or newer.
+
 ### 0.22.0
 
 - **Breaks:** nothing. Nothing in content, on a public page or in the editor changes.

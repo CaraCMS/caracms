@@ -135,6 +135,7 @@
   /* Shadow: hard and unblurred (the restyle; M2's were soft) */
   --shadow-control:0 var(--press-depth) 0 var(--edge-secondary);  /* a secondary button's pressed edge */
   --shadow-raised:0 1px 0 var(--edge-secondary);   /* a switch knob, the chosen segment */
+  --shadow-check:0 1px 0 rgba(20,17,14,.2);  /* the media library tile's checkbox, over any picture */
   --shadow-pop:var(--shadow-hard-neutral);  /* popovers and menus, with a --frame-neutral border */
   --shadow-drag:var(--shadow-hard-neutral);  /* a block lifted to reorder */
   --shadow-modal:var(--shadow-hard-neutral);  /* a dialog, with a --frame-neutral border */

@@ -218,7 +218,7 @@ button.thumb:disabled{cursor:default}
 .stage-lib .mfail{margin:var(--lib-tile-pad)}
 /* The checkbox (Decision 5): shown on hover and focus, always on a selected tile, and on every tile once two or more
    are selected. Clips and local mode have none. */
-.lt-cb{position:absolute;left:calc(var(--lib-tile-pad) + 6px);top:calc(var(--lib-tile-pad) + 6px);z-index:4;display:grid;place-items:center;width:var(--lib-check);height:var(--lib-check);border:1.5px solid var(--border-hover);border-radius:var(--radius-sm);background:color-mix(in srgb,var(--surface) 94%,transparent);color:transparent;box-shadow:0 1px 0 rgba(20,17,14,.2);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),border-color var(--dur-fast);cursor:pointer}
+.lt-cb{position:absolute;left:calc(var(--lib-tile-pad) + 6px);top:calc(var(--lib-tile-pad) + 6px);z-index:4;display:grid;place-items:center;width:var(--lib-check);height:var(--lib-check);border:1.5px solid var(--border-hover);border-radius:var(--radius-sm);background:color-mix(in srgb,var(--surface) 94%,transparent);color:transparent;box-shadow:var(--shadow-check);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),border-color var(--dur-fast);cursor:pointer}
 .lt-cb .i{width:12px;height:12px;stroke-width:2.2}
 .lt:hover .lt-cb,.lt:focus-visible .lt-cb,.is-multi .lt-cb,[aria-selected="true"]>.lt-cb{opacity:1}
 .lt-cb:hover{border-color:var(--select)}

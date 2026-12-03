@@ -14,6 +14,20 @@
  * driver has that a frame loaded a preview and not an error page. The site's page component
  * writes the `<html>`, so the route itself can't. Everything else passes untouched.
  *
+ * The same GET answer gets one `<style>` at the end of its `<head>` (HELD_SWAP_STYLE, M8 trial
+ * item 8: no blank frame between two documents). Opening another document loads each frame
+ * afresh (driver.ts → navigate), and a plain load paints the new document white for a frame
+ * before its body is in. With both documents opted into the browser's cross-document view
+ * transition, the browser keeps the old page's picture up until the new one can paint; the
+ * transition's own animation is cut to nothing, so the swap is instant. It sits last in the
+ * `<head>` so a site's own `@view-transition` (the starter turns its off under reduced motion)
+ * doesn't undo it, and only in a preview: the public page is the site's to animate. A browser
+ * without cross-document view transitions loads as before. The one-line script beside it takes
+ * the transition's promises: when a frame is sent somewhere else before its new page has
+ * painted (Back straight after a switch), the browser skips the transition and rejects them,
+ * and a rejection nobody handles is an error in the console and in Vite's log. It has to be in
+ * the page: the new document's `pagereveal` fires before the editor can reach into the frame.
+ *
  * Edit in context (Contracts → the read record): every preview render, GET and POST alike, is
  * buffered too, and gets the render's read record (read.ts) as one
  * `<script type="application/json" id="cms-reads">` before `</body>` (at the end when the page has
@@ -33,6 +47,18 @@ export function markPreviewHtml(html: string): string {
 	return `${doctype}<html ${PREVIEW_MARK}>${html.slice(doctype.length)}`;
 }
 
+/** The preview's held swap (header): opt in, no animation, and a skipped transition is no error. `data-caracms-held-swap` names both for tests. */
+export const HELD_SWAP_STYLE =
+	'<style data-caracms-held-swap>@view-transition{navigation:auto}' +
+	'::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:0s!important;animation-delay:0s!important}</style>' +
+	"<script data-caracms-held-swap>for(const t of['pageswap','pagereveal'])addEventListener(t,e=>{const v=e.viewTransition;if(v)for(const p of[v.ready,v.finished,v.updateCallbackDone])p.catch(()=>{})})</script>";
+
+/** `html` with the held swap's style before its first `</head>` (a page without one is left alone: it loads as before). */
+export function withHeldSwap(html: string): string {
+	const at = html.search(/<\/head>/i);
+	return at === -1 ? html : `${html.slice(0, at)}${HELD_SWAP_STYLE}${html.slice(at)}`;
+}
+
 /** `html` with the read record's script before its last `</body>` (at the end when it has none). */
 export function withReadRecord(html: string, record: ReadRecord): string {
 	const script = readRecordScript(record);
@@ -48,7 +74,7 @@ async function markPreview(response: Response, locals: object, mark: boolean): P
 	// Read once the whole render is in: every block has written its reads by now.
 	const record = readRecordOf(locals);
 	if (record) html = withReadRecord(html, record);
-	return new Response(mark ? markPreviewHtml(html) : html, { status: response.status, statusText: response.statusText, headers });
+	return new Response(mark ? withHeldSwap(markPreviewHtml(html)) : html, { status: response.status, statusText: response.statusText, headers });
 }
 
 export const isEditorPath = (pathname: string) =>

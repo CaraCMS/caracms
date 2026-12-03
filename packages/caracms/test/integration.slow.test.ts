@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
-import { markPreviewHtml, onRequest } from '../src/editor/middleware.ts';
+import { HELD_SWAP_STYLE, markPreviewHtml, onRequest, withHeldSwap } from '../src/editor/middleware.ts';
 import { PREVIEW_MARK } from '../src/editor/types.ts';
 import caracms, { BUILD_VITE_CACHE, CLOUD_MIDDLEWARE, contentWatchIgnores, EDITOR_CLIENT_DEPS, EDITOR_MIDDLEWARE, trustedDomains, watchContent } from '../src/index.ts';
 import type { SiteConfig } from '../src/config.ts';
@@ -215,5 +215,20 @@ describe('the preview mark (M8 review: a failed load is not the page)', () => {
 		assert.equal(await run('/about', 'GET', html()), '<html><body>page</body></html>');
 		const missing = new Response('<html><body>Not found</body></html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
 		assert.equal(await run('/_caracms/preview', 'GET', missing), '<html><body>Not found</body></html>');
+	});
+
+	test('the held swap (M8 trial item 8): a preview GET\'s <head> ends with the style, after the site\'s own; a POST, an error and another path have none', async () => {
+		const site = '<style>@view-transition{navigation:none}</style>';
+		assert.equal(withHeldSwap(`<html><head>${site}</head><body>x</body></html>`), `<html><head>${site}${HELD_SWAP_STYLE}</head><body>x</body></html>`);
+		assert.equal(withHeldSwap('<html><body>x</body></html>'), '<html><body>x</body></html>', 'no <head> written: left alone');
+		assert.match(HELD_SWAP_STYLE, /@view-transition\{navigation:auto\}/);
+		assert.match(HELD_SWAP_STYLE, /animation-duration:0s!important/);
+		const run = async (path: string, method: string, status = 200) => {
+			const response = new Response('<html><head></head><body>page</body></html>', { status, headers: { 'Content-Type': 'text/html' } });
+			const context = { url: new URL(`http://localhost${path}`), request: new Request(`http://localhost${path}`, { method }) };
+			return ((await onRequest(context as never, async () => response)) as Response).text();
+		};
+		assert.equal(await run('/_caracms/preview?collection=pages&path=index', 'GET'), `<html ${PREVIEW_MARK}><head>${HELD_SWAP_STYLE}</head><body>page</body></html>`);
+		for (const out of [await run('/_caracms/preview', 'POST'), await run('/_caracms/preview', 'GET', 404), await run('/about', 'GET')]) assert.ok(!out.includes('held-swap'), out);
 	});
 });

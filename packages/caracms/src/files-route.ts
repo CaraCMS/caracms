@@ -26,7 +26,7 @@
  *    `inline` for a PDF without `?download` and `attachment` with the key's name for the
  *    rest, and a year's immutable cache (an address never changes content), or
  *    `private, max-age=86400` while the pre-launch password is on (the gate reads
- *    `CARACMS_PRELAUNCH` in this same process), so a shared cache never keeps it.
+ *    `CARACMS_PRELAUNCH` in this same process) or on a private site, so a shared cache never keeps it.
  */
 import type { APIRoute } from 'astro';
 import { clientIp, NO_GATE_MESSAGE } from './live/auth/request.ts';
@@ -76,6 +76,8 @@ export interface FileRouteContext {
 	fetch?: typeof fetch;
 	/** Server log lines (the 503's missing variables, a bucket failure). */
 	log?: (line: string) => void;
+	/** The site is private: a file is for the reader who asked, so a shared cache never keeps it. */
+	privateSite?: boolean;
 }
 
 const text = (status: number, body: string, headers: Record<string, string> = {}, head = false) =>
@@ -184,7 +186,7 @@ export async function handleFileRequest(request: Request, ctx: FileRouteContext 
 		'Content-Type': type.contentType,
 		'X-Content-Type-Options': 'nosniff',
 		'Content-Disposition': type.opensInTab && !download ? 'inline' : attachmentDisposition(name),
-		'Cache-Control': prelaunchOn(env) ? CACHE_PRELAUNCH : CACHE_YEAR,
+		'Cache-Control': prelaunchOn(env) || ctx.privateSite ? CACHE_PRELAUNCH : CACHE_YEAR,
 	};
 	if (object.size !== null) headers['Content-Length'] = String(object.size);
 	if (head) {
@@ -194,8 +196,10 @@ export async function handleFileRequest(request: Request, ctx: FileRouteContext 
 	return new Response(object.body, { status: 200, headers });
 }
 
-export const ALL: APIRoute = (context) =>
+// The config is read here, not at the top: the handler above stays importable in plain Node (tests).
+export const ALL: APIRoute = async (context) =>
 	handleFileRequest(context.request, {
+		privateSite: (await import('virtual:caracms/config')).site.visibility === 'private',
 		// Astro's getter throws where the adapter gives no address (tests' containers).
 		clientAddress: () => {
 			try {

@@ -471,12 +471,15 @@ describe('the pre-launch password (Acceptance 38, 41)', () => {
 			'/x/..%2Fadmin',
 			'/%',
 			'/contact%',
+			// A doubled slash is not a plainly written path, so it is never exempt (site visibility review).
+			'//admin/login',
+			'//health',
 		]) {
 			const res = await ask(server.port, path);
 			assert.equal(res.status, 401, path);
 		}
 		// The editor's own spellings stay exempt (the guard handles them past the gate).
-		for (const path of ['//admin/login', '/%61dmin/login', '/ADMIN/login', '/_caracms/x']) {
+		for (const path of ['/%61dmin/login', '/ADMIN/login', '/_caracms/x']) {
 			assert.notEqual((await ask(server.port, path)).status, 401, path);
 		}
 		server.stop();
@@ -822,11 +825,17 @@ describe('never indexable: hosts’ own addresses and bare IPs, whatever SITE_UR
 		const file = join(root, 'dist/server/caracms-build.json');
 		assert.equal(readBuildInfo(root), null, 'missing');
 		writeFileSync(file, '{"site":"https://example.com","commit":"abc123"}\n');
-		assert.deepEqual(readBuildInfo(root), { site: 'https://example.com', commit: 'abc123' });
+		assert.deepEqual(readBuildInfo(root), { site: 'https://example.com', commit: 'abc123', visibility: 'public' }, 'a build with no visibility is public');
 		writeFileSync(file, '{"site":null,"commit":null}');
-		assert.deepEqual(readBuildInfo(root), { site: null, commit: null });
+		assert.deepEqual(readBuildInfo(root), { site: null, commit: null, visibility: 'public' });
 		writeFileSync(file, '{"site":7}');
-		assert.deepEqual(readBuildInfo(root), { site: null, commit: null });
+		assert.deepEqual(readBuildInfo(root), { site: null, commit: null, visibility: 'public' });
+		for (const visibility of ['unlisted', 'private']) {
+			writeFileSync(file, JSON.stringify({ site: 'https://example.com', commit: null, visibility }));
+			assert.equal(readBuildInfo(root)!.visibility, visibility);
+		}
+		writeFileSync(file, '{"site":null,"commit":null,"visibility":"secret"}');
+		assert.equal(readBuildInfo(root)!.visibility, 'public', 'a value it does not know is public');
 		for (const text of ['{"site":', '', 'null', '[]', '"https://example.com"']) {
 			writeFileSync(file, text);
 			assert.equal(readBuildInfo(root), null, JSON.stringify(text));

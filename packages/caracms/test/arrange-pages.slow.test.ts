@@ -552,7 +552,7 @@ describe('Change address… and Delete… (check 15)', () => {
 
 describe('pageOrder is reserved (check 21)', () => {
 	test('a site field named pageOrder is refused with the reserved-keys sentence', () => {
-		assert.throws(() => resolveSite(siteConfig({ settings: { fields: { pageOrder: text() } } } as Partial<SiteConfig>), siteRoot), /settings: "pageOrder" is one of Site Settings' own keys \(title, editors, brand, seo, googleTag, formRecipients, redirects, pageOrder, pageFolders, collectionOrder, formWords\); name the field something else\./);
+		assert.throws(() => resolveSite(siteConfig({ settings: { fields: { pageOrder: text() } } } as Partial<SiteConfig>), siteRoot), /settings: "pageOrder" is one of Site Settings' own keys \(title, editors, readers, brand, seo, googleTag, formRecipients, redirects, pageOrder, pageFolders, collectionOrder, formWords\); name the field something else\./);
 	});
 });
 

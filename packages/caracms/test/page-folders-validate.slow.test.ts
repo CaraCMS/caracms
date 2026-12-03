@@ -214,7 +214,7 @@ describe('pageFolders is reserved (check 14)', () => {
 	test('a site field named pageFolders is refused with the reserved-keys sentence', () => {
 		assert.throws(
 			() => resolveSite({ ...(config as SiteConfig), settings: { fields: { pageFolders: text() } } } as SiteConfig, siteRoot),
-			/settings: "pageFolders" is one of Site Settings' own keys \(title, editors, brand, seo, googleTag, formRecipients, redirects, pageOrder, pageFolders, collectionOrder, formWords\); name the field something else\./,
+			/settings: "pageFolders" is one of Site Settings' own keys \(title, editors, readers, brand, seo, googleTag, formRecipients, redirects, pageOrder, pageFolders, collectionOrder, formWords\); name the field something else\./,
 		);
 	});
 });

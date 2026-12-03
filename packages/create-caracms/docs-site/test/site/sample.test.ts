@@ -24,7 +24,9 @@ let server: Server;
 
 describe('the sample pages, built', () => {
 	before(async () => {
-		site = await build();
+		// Built public whatever the site's visibility: a private build with no cloud behind it answers
+		// every page with 503, and these tests are about the pages.
+		site = await build({}, { visibility: 'public' });
 		server = await site.serve();
 	}, SLOW);
 	after(() => site?.close(), SLOW);

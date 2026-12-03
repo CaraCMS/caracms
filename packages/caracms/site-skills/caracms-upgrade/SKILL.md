@@ -90,9 +90,12 @@ upgrade itself.
   private build the kit hides Ask Claude, Ask ChatGPT and the one-click Connect links (those
   services fetch with no pass), adds Sign out, and the `/mcp` page hands each signed-in reader
   their own key with the Claude, config-file and ChatGPT steps. Unlisted and private builds drop
-  Starlight's canonical link and sitemap and say `noindex`. Then `caracms schemas`.
-- **Worth knowing:** sign-in limits were sized for a few editors: ten link requests per IP per
-  15 minutes, and a cloud site's 200 sign-in emails a day, shared by readers and editors. An
+  Starlight's canonical link and sitemap and say `noindex`. Then `caracms schemas`. A site whose
+  own tests build it with the kit's harness (`test/site/`) passes `{ visibility: 'public' }` to
+  `build()` once it goes private: a private test build has no cloud behind it, so every page
+  answers 503.
+- **Worth knowing:** sign-in limits were sized for a few editors: three link requests per
+  address and ten per IP per 15 minutes (refused ones and "Send again" count), and a cloud site's 200 sign-in emails a day, shared by readers and editors. An
   office behind one address can hit the first on a busy morning.
 - **Worth knowing:** the gate now checks any request path written with a backslash, an encoded
   dot or slash, a dot segment or a doubled slash like a page, even under `/_astro/`, `/health` or

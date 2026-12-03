@@ -36,7 +36,7 @@ export function fieldsOfBlock(
 	block: { type: string; known: boolean },
 ): Fields {
 	if (document.kind === 'fields') return formFields(site, collection);
-	if (document.kind === 'settings') return { editors: EDITORS_FIELD, ...formFields(site, collection) };
+	if (document.kind === 'settings') return { editors: EDITORS_FIELD, readers: EDITORS_FIELD, ...formFields(site, collection) };
 	if (!block.known) return {};
 	return own(site.blocks, block.type)?.fields ?? {};
 }

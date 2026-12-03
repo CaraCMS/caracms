@@ -490,6 +490,8 @@ function codecsFor(collection: Pick<ResolvedCollection, 'kind' | 'fields'>): Map
 	const codecs = new Map<string, KeyCodec>();
 	if (collection.kind === 'settings') {
 		codecs.set('editors', fieldCodec(EDITORS_FIELD));
+		// Site visibility: a private site's readers, kept by the editors' rules.
+		codecs.set('readers', fieldCodec(EDITORS_FIELD));
 		codecs.set('brand', brandCodec);
 		// M6 Decision 14: Site Settings' search and sharing defaults, the Google tag, the form emails' recipients.
 		codecs.set('seo', seoCodec);

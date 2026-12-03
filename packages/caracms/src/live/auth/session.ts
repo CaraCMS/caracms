@@ -160,6 +160,8 @@ export function cleanNext(value: unknown, anywhere = false): string {
 	}
 	if (url.origin !== base) return DEFAULT_NEXT;
 	const { pathname } = url;
+	// Dot segments can resolve to `//host`, which a browser reads as another site.
+	if (pathname.startsWith('//') || pathname.includes('//')) return DEFAULT_NEXT;
 	if (!anywhere && pathname !== '/admin' && !pathname.startsWith('/admin/')) return DEFAULT_NEXT;
 	if (pathname.toLowerCase() === LOGIN_PATH || pathname.toLowerCase().startsWith(`${LOGIN_PATH}/`)) return DEFAULT_NEXT;
 	return `${pathname}${url.search}${url.hash}`;

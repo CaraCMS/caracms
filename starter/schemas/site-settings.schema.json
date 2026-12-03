@@ -16,6 +16,13 @@
       },
       "description": "The email addresses of the people who can sign in to the editor."
     },
+    "readers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "On a private site: the email addresses of the people who can sign in to read it (not edit it)."
+    },
     "brand": {
       "type": "object",
       "properties": {

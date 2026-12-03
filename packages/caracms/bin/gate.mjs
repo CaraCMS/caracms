@@ -79,10 +79,16 @@ function resolveDots(path) {
  * - `full`: decoded first, then slashes collapsed and dot segments resolved, so
  *   `/_astro/..%2Fcontact` is `/contact`.
  * Either is null when the path won't decode (or isn't a path at all).
+ *
+ * `clean` is true only for a path written plainly: no backslash, no doubled slash, no `.` or
+ * `..` segment and no encoded dot, slash or backslash. The adapter's static handler reads a
+ * path a third way (posix-normalised as sent, then decoded), so a dressed-up path can be an
+ * exempt one to the two views above and a page to the handler (`/_astro/x\y/../../guide/`).
+ * Only a clean path is ever exempt; anything else is checked like a page.
  */
 export function pathViews(url) {
 	const raw = rawPathOf(url);
-	if (raw === null) return { app: null, full: null };
+	if (raw === null) return { app: null, full: null, clean: false };
 	let app = null;
 	try {
 		const decoded = safeDecode(new URL('http://gate.invalid' + raw).pathname);
@@ -90,7 +96,14 @@ export function pathViews(url) {
 	} catch {}
 	const decoded = safeDecode(raw);
 	const full = decoded === null ? null : resolveDots(decoded.replace(/\\/g, '/').replace(/\/{2,}/g, '/'));
-	return { app, full };
+	return { app, full, clean: isCleanPath(raw) };
+}
+
+/** A path as sent with nothing a normaliser would change: see `pathViews`. */
+function isCleanPath(raw) {
+	if (/[\\\u0000-\u001f\u007f]/.test(raw) || raw.includes('//')) return false;
+	if (/%(?:2e|2f|5c|00)/i.test(raw)) return false;
+	return !raw.split('/').some((segment) => segment === '.' || segment === '..');
 }
 
 /** The guard's prefix rule (`live/auth/guard.ts` → isGuardedPath) on a normalised path. */
@@ -109,9 +122,9 @@ function isExemptView(view) {
 	return isGuardedView(view) || view.startsWith('/_astro/') || view === '/health';
 }
 
-/** Reached without the site's password: only when both views agree. */
+/** Reached without the site's password (or a private site's pass): only a clean path both views agree on. */
 export function isPasswordExempt(views) {
-	if (views.app === null || views.full === null) return false;
+	if (views.app === null || views.full === null || views.clean !== true) return false;
 	return isExemptView(views.app) && isExemptView(views.full);
 }
 
@@ -551,7 +564,7 @@ const sha256 = (buf) => createHash('sha256').update(buf).digest();
  *   clientDir?: string, redirects?: { from: string, to: string }[], log?: (line: string) => void,
  *   visibility?: 'public' | 'unlisted' | 'private',
  *   access?: ((question: { cookie: string | null, authorization: string | null, key: string | null, keysOn: boolean }) => Promise<
- *     { kind: 'none' } | { kind: 'unavailable' } | { kind: 'pass', reader: string, setCookie: string | null }>) | null,
+ *     { kind: 'none' } | { kind: 'unavailable' } | { kind: 'pass', via: 'cookie' | 'key', reader: string, setCookie: string | null }>) | null,
  *   accessTimeoutMs?: number }} options
  *   `access` is the app's answer (src/live/access/entry.ts), null when it couldn't be loaded: a
  *   private site then answers 503 on every checked path.
@@ -722,7 +735,9 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 					} else plain(res, 401, '');
 					return;
 				}
-				setOwnHeader(req, READER_HEADER, answer.reader);
+				// Only a signed-in browser is named to the app: a pass by key reads what the reader may
+				// read, but is never "who is here", so the /mcp page can't hand a key a fresh key.
+				if (answer.via !== 'key') setOwnHeader(req, READER_HEADER, answer.reader);
 				// The key leaves the address before anything else sees it: the app, its routes and their logs get /mcp.
 				if (key !== null) {
 					const query = req.url.indexOf('?');

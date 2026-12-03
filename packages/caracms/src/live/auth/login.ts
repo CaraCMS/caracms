@@ -208,6 +208,8 @@ export async function handleLogin(request: Request, ctx: LoginContext): Promise<
 		if (pathname === SIGNED_IN_PATH) {
 			if (!isRead(method)) return notAllowed('GET, HEAD');
 			const who = auth.identify(request.headers.get('cookie'));
+			// A private site's reader sent here: /admin answers with the can-read-not-edit page.
+			if (who.state !== 'in' && auth.privateSite && auth.identifyReader(request.headers.get('cookie')).state === 'in') return redirect(DEFAULT_NEXT);
 			if (who.state !== 'in') return redirect(LOGIN_PATH);
 			const shown = who.payload.kind === 'backup' ? 'the backup account' : who.person.email;
 			return page(200, 'Signed in', signedInNarrowView({ brand, who: shown, host: url.host }), { script: true, bare: true });

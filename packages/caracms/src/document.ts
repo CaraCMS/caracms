@@ -174,7 +174,7 @@ export interface SettingsBrand {
 export interface SettingsDocument {
 	kind: 'settings';
 	title: string;
-	data: Record<string, unknown> & { editors: string[]; brand: SettingsBrand; seo?: Seo; googleTag?: string; formRecipients?: Record<string, string[]>; redirects?: Redirect[]; pageOrder?: PageOrder; pageFolders?: PageFolders; collectionOrder?: CollectionOrder };
+	data: Record<string, unknown> & { editors: string[]; readers?: string[]; brand: SettingsBrand; seo?: Seo; googleTag?: string; formRecipients?: Record<string, string[]>; redirects?: Redirect[]; pageOrder?: PageOrder; pageFolders?: PageFolders; collectionOrder?: CollectionOrder };
 }
 
 /** M6: Site Settings' search and sharing keys, parsed, each only when `raw` has it. */
@@ -249,6 +249,14 @@ export function parseEditors(raw: unknown): string[] {
 }
 
 /**
+ * Site Settings' `readers` (a private site's second list), by the editors' rules; only when the
+ * file has the key, so a site that never had readers keeps its file as it was.
+ */
+function readersOf(doc: Record<string, unknown>): { readers?: string[] } {
+	return doc.readers === undefined ? {} : { readers: parseEditors(doc.readers) };
+}
+
+/**
  * Any document's plain JSON value, by its collection's kind. Never throws on content:
  * a value of the wrong shape parses as empty (and is kept in the file, Decision 7).
  */
@@ -263,7 +271,7 @@ export function parseAnyDocument(raw: unknown, site: Pick<ResolvedSite, 'blocks'
 			return {
 				kind: 'settings',
 				title: titleOf(doc),
-				data: { ...parseFields(collection.fields ?? {}, doc), editors: parseEditors(doc.editors), brand: parseSettingsBrand(doc.brand), ...settingsM6(doc) },
+				data: { ...parseFields(collection.fields ?? {}, doc), editors: parseEditors(doc.editors), ...readersOf(doc), brand: parseSettingsBrand(doc.brand), ...settingsM6(doc) },
 			};
 		default:
 			return { ...parseDocument(raw, site), ...pageDataOf(collection, doc) };
@@ -374,7 +382,7 @@ export function normaliseAnyDocument(input: unknown, site: Pick<ResolvedSite, 'b
 			return {
 				kind: 'settings',
 				title: titleOf(doc),
-				data: { ...parseFields(collection.fields ?? {}, data), editors: parseEditors(data.editors), brand: parseSettingsBrand(data.brand), ...settingsM6(data) },
+				data: { ...parseFields(collection.fields ?? {}, data), editors: parseEditors(data.editors), ...readersOf(data), brand: parseSettingsBrand(data.brand), ...settingsM6(data) },
 			};
 		}
 		default:

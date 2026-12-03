@@ -45,8 +45,10 @@ export function verifyKey(value: unknown, input: { site: string | null; secret: 
 	const dot = rest.indexOf('.');
 	if (dot <= 0 || dot !== rest.lastIndexOf('.')) return null;
 	const body = rest.slice(0, dot);
-	const given = Buffer.from(rest.slice(dot + 1), 'base64url');
-	const expected = createHmac('sha256', keyMac(input.secret)).update(body).digest();
+	// The mac compared as written, not decoded: base64url decoding forgives trailing bits and
+	// stray characters, and a key altered anywhere must fail.
+	const given = Buffer.from(rest.slice(dot + 1), 'utf8');
+	const expected = Buffer.from(createHmac('sha256', keyMac(input.secret)).update(body).digest('base64url'), 'utf8');
 	if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
 	let payload: unknown;
 	try {

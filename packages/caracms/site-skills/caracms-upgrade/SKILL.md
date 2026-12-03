@@ -67,6 +67,37 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### 0.24.0
+
+- **Breaks:** nothing. A site that doesn't set `visibility` is public, as before, and its pages,
+  robots.txt, sitemap and headers are unchanged.
+- **Run:** nothing.
+- **Shows:** Site Settings has a "Who can read the site" section after "Who can sign in": one
+  read-only line saying the site is public, unlisted or private. On a private site, a readers
+  list sits in it (the editors' rules: an address or an @domain, never a public mail domain).
+- **Adopt:** `visibility` in `caracms.config.ts`: `'public'` (the default), `'unlisted'` (anyone
+  with the address; closed robots.txt except Claude-User and ChatGPT-User, `noindex` everywhere,
+  no sitemap or canonical links) or `'private'` (only Site Settings' readers and the editors,
+  signed in, or a program with a reader's key from `/mcp`). Worth it for docs sites that
+  shouldn't be on the open web. Private is enforced by `caracms start`'s gate only: served any
+  other way (`node dist/server/entry.mjs`, a static host) the site is open. Private needs the
+  live editor's setup (`CARACMS_SECRET`, Redis, GitHub or the cloud key); without it every page
+  answers 503, and `/health` still answers.
+- **Adopt:** on a Starlight site, re-copy the kit (caracms-starlight → the copy step, keeping the
+  site's own changes) to get the visibility handling: three new files (`visibility.ts`,
+  `middleware.ts`, `mcp/access.ts`) and changes to `integration.ts`, `PageActions.astro`,
+  `blocks/AskAi.astro`, `mcp/browser-page.ts`, `mcp/handler.ts` and `routes/mcp.ts`. On a
+  private build the kit hides Ask Claude, Ask ChatGPT and the one-click Connect links (those
+  services fetch with no pass), adds Sign out, and the `/mcp` page hands each signed-in reader
+  their own key with the Claude, config-file and ChatGPT steps. Unlisted and private builds drop
+  Starlight's canonical link and sitemap and say `noindex`. Then `caracms schemas`.
+- **Worth knowing:** sign-in limits were sized for a few editors: ten link requests per IP per
+  15 minutes, and a cloud site's 200 sign-in emails a day, shared by readers and editors. An
+  office behind one address can hit the first on a busy morning.
+- **Worth knowing:** the gate now checks any request path written with a backslash, an encoded
+  dot or slash, a dot segment or a doubled slash like a page, even under `/_astro/`, `/health` or
+  `/admin`: such a path could reach a page past the pre-launch password before.
+
 ### 0.23.0
 
 - **Breaks:** nothing. Nothing in content or on a public page changes.

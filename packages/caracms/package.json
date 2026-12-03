@@ -1,6 +1,6 @@
 {
   "name": "caracms",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "A visual CMS for Astro sites, with content in git.",
   "license": "MIT",
   "repository": {

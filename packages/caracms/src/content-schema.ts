@@ -159,6 +159,7 @@ export function collectionSchema(site: Pick<ResolvedSite, 'blocks'> & Partial<Pi
 				collection,
 				{
 					editors: { ...strings, description: 'The email addresses of the people who can sign in to the editor.' },
+					readers: { ...strings, description: 'On a private site: the email addresses of the people who can sign in to read it (not edit it).' },
 					brand: closed({ name: string, accent: string, logo: { anyOf: [plainImage, { type: 'null' }] }, icon: { anyOf: [plainImage, { type: 'null' }] } }),
 					seo,
 					googleTag: string,

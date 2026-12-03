@@ -351,9 +351,10 @@ function checkDocument(c: Context, collection: ResolvedCollection, raw: unknown)
 			else checkBlock(c, raw.block, 'block', null);
 			return;
 		case 'settings': {
-			checkFields(c, own, raw, '', 'Site Settings', 0, [SCHEMA_KEY, 'title', 'editors', 'brand', 'seo', 'googleTag', 'formRecipients', 'redirects', 'pageOrder', 'pageFolders', 'collectionOrder', 'holds']);
+			checkFields(c, own, raw, '', 'Site Settings', 0, [SCHEMA_KEY, 'title', 'editors', 'readers', 'brand', 'seo', 'googleTag', 'formRecipients', 'redirects', 'pageOrder', 'pageFolders', 'collectionOrder', 'holds']);
 			if (raw.holds !== undefined) error(c, 'holds', HOLDS_ON_A_PAGE);
 			if (raw.editors !== undefined && !strings(raw.editors)) error(c, 'editors', `Expected a list of email addresses, found ${what(raw.editors)}.`);
+			if (raw.readers !== undefined && !strings(raw.readers)) error(c, 'readers', `Expected a list of email addresses, found ${what(raw.readers)}.`);
 			if (raw.brand !== undefined) {
 				if (!isObject(raw.brand)) error(c, 'brand', `Expected { "name", "accent", "logo", "icon" }, found ${what(raw.brand)}.`);
 				else {

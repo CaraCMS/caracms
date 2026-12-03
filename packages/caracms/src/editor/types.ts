@@ -4,7 +4,7 @@
  * disk), only document.ts and fields.ts, which are pure.
  */
 import type { AccentPreset } from './client/accent-presets.ts';
-import type { Brand, Fields, ResolvedBlock } from '../config.ts';
+import type { Brand, Fields, ResolvedBlock, Visibility } from '../config.ts';
 import type { DocumentEntry } from '../content.ts';
 import type { AnyDocument, DocumentBlock, DocumentKind, Frame, SiteDocument } from '../document.ts';
 import type { Person } from '../live/messages.ts';
@@ -112,6 +112,8 @@ export interface EditorSite {
 	/** Site Settings' accent presets (editor restyle, Decision 12), as brand.ts reads them from tokens.css. */
 	presets: AccentPreset[];
 	phoneLinesWidth: number;
+	/** Who can read the site (the config's `visibility`): Site Settings shows it, and the readers list on a private site. Absent: public. */
+	visibility?: Visibility;
 	/** The document `/admin` opens: Home. */
 	home: DocRef;
 	/** The dev server's host, for the too-narrow note's address. */

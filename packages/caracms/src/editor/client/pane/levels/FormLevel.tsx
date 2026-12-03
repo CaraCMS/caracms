@@ -409,6 +409,103 @@ export function entryCovers(value: string, email: string | null | undefined): bo
 	return false;
 }
 
+/** The site's visibility in the words the docs use: set in the site's code, so nothing here changes it. */
+export const VISIBILITY_LINE = {
+	public: 'Public: anyone can read this site, and search engines list it.',
+	unlisted: 'Unlisted: anyone with the address can read this site, and search engines are told to stay out.',
+	private: 'Private: only the readers below and the editors can read this site, once signed in. Search engines are kept out.',
+} as const;
+
+/**
+ * Who can read the site: one read-only line on every site, and on a private site the readers
+ * list, after the editors' and by its rules (an exact address or a whole domain, public mail
+ * domains never as a domain). Editors can always read, so there's no "remove yourself" step.
+ */
+function ReadersSection({ readOnly }: { readOnly: boolean }) {
+	const editor = useEditor();
+	const { host, data } = useFormHost();
+	const [adding, setAdding] = useState('');
+	if (!host) return null;
+	const visibility = editor.site.visibility ?? 'public';
+	const readers = Array.isArray(data.readers) ? (data.readers as string[]) : [];
+	const addProblem = adding.trim() ? editorEntryProblem(adding) : null;
+	const add = () => {
+		const value = adding.trim();
+		if (!value || readOnly) return;
+		host.set('readers', [...readers, value]);
+		setAdding('');
+		editor.announce(editorEntryProblem(value) ?? `Added ${value}.`);
+	};
+	return (
+		<section className="set-sec" data-ff="readers" data-visibility={visibility}>
+			<h3>Who can read the site</h3>
+			<div className="fixed-line" data-line="visibility">
+				<Icon name="lock" size="sm" />
+				<span>{VISIBILITY_LINE[visibility]} Set in the site's code.</span>
+			</div>
+			{visibility === 'private' ? (
+				<>
+					<p className="lead">Readers can read the site but not edit it. An exact address lets one person in; an @domain lets in everyone with an address there.</p>
+					<div className="eds" data-path="readers">
+						{readers.map((value, i) => {
+							const domain = value.trim().startsWith('@');
+							const why = editorEntryProblem(value);
+							return (
+								<div key={`${i}:${value}`} className={`ed${why ? ' is-confirm' : ''}`} data-reader={value} data-warned={why ? '' : undefined}>
+									<span className="tile" aria-hidden="true">
+										{domain ? '@' : <Icon name="mail" size="sm" />}
+									</span>
+									<span className="t">
+										<b>{value}</b>
+										{why ? <small style={{ color: 'var(--status-warning)' }}>Lets nobody in</small> : domain ? <small>Everyone at {value.trim().slice(1)}</small> : null}
+									</span>
+									<button type="button" className="ib" aria-label={`Remove ${value}`} disabled={readOnly} onClick={() => host.removeItem('readers', i, `Removed ${value}`)}>
+										<Icon name="x" size="sm" />
+									</button>
+									{why ? (
+										<div className="ed-q" style={{ color: 'var(--status-warning)' }} data-why="reader">
+											{why}
+										</div>
+									) : null}
+								</div>
+							);
+						})}
+					</div>
+					<form
+						className="ed-add"
+						data-form="reader"
+						onSubmit={(e) => {
+							e.preventDefault();
+							add();
+						}}
+					>
+						<input
+							className="input"
+							id="rd-new"
+							value={adding}
+							placeholder="name@example.com or @example.com"
+							aria-label="Add a reader's address or a domain"
+							autoComplete="off"
+							spellCheck={false}
+							aria-describedby={addProblem ? 'rd-err' : undefined}
+							onChange={(e) => setAdding(e.target.value)}
+						/>
+						<button className="btn" type="submit">
+							Add
+						</button>
+					</form>
+					{addProblem ? (
+						<p className="field-warn" id="rd-err">
+							<Icon name="warn" size="sm" />
+							<span>{addProblem}</span>
+						</p>
+					) : null}
+				</>
+			) : null}
+		</section>
+	);
+}
+
 /** Site Settings' logo and tab icon (M5b Decision 11): image values with no alt text and no focal point. */
 const BRAND_IMAGE = mediaField({ only: 'image' });
 const BRAND_SLOTS = [
@@ -687,6 +784,7 @@ export function SettingsLevel() {
 								<span>The agency can always sign in.</span>
 							</div>
 						</section>
+						<ReadersSection readOnly={readOnly} />
 						<section className="set-sec">
 							<h3>Editor branding</h3>
 							<p className="lead">Doesn't change the site.</p>

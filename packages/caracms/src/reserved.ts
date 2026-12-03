@@ -22,6 +22,7 @@ export const RESERVED_COLLECTIONS = ['shared', 'settings'] as const;
  * redirects (redirects.ts); arrange pages (Decision 6), the Pages tree's saved order
  * (page-order.ts), which only the arrange screen writes, and its folders (page-folders.ts); review gaps (Decision 2), the hand
  * orders of the `order: 'manual'` collections (collection-order.ts); review gaps (Decision 9), each
- * form's words (forms/words.ts), whose fields resolveSite generates (Decision 9a).
+ * form's words (forms/words.ts), whose fields resolveSite generates (Decision 9a). Site visibility: a
+ * private site's `readers`, who may read it and never edit it.
  */
-export const SETTINGS_KEYS = ['title', 'editors', 'brand', 'seo', 'googleTag', 'formRecipients', 'redirects', 'pageOrder', 'pageFolders', 'collectionOrder', 'formWords'] as const;
+export const SETTINGS_KEYS = ['title', 'editors', 'readers', 'brand', 'seo', 'googleTag', 'formRecipients', 'redirects', 'pageOrder', 'pageFolders', 'collectionOrder', 'formWords'] as const;

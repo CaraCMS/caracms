@@ -70,6 +70,7 @@ export function editorSite(site: ResolvedSite, documents: readonly ListedDocumen
 		brand: editorBrand(brand),
 		presets: ACCENT_PRESETS,
 		phoneLinesWidth: site.phoneLinesWidth,
+		visibility: site.visibility,
 		home: homeOf(site, documents),
 		host,
 		storageKey: createHash('sha256').update(site.root).digest('base64url').slice(0, 10),

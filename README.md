@@ -26,8 +26,8 @@ pnpm start        # serves the built starter
 Pull requests aren't being taken for now. Bug reports are welcome as issues.
 
 Planning notes (the spec, the milestone plan, each feature's decisions) are kept privately
-and aren't in this repo. Code comments name a feature and a decision number ("runs-anywhere
-Decision 17") so the reasoning can be asked about; they don't point at a file here.
+and aren't in this repo. Older code comments name a feature and a decision number ("runs-anywhere Decision 17"),
+which doesn't point at a file here; newer ones give the reason in words.
 
 ## Licence and name
 

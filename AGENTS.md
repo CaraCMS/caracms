@@ -25,17 +25,25 @@ For the preview browser, `.claude/launch.json` has these configurations:
 
 Only one thing can hold 4326, so stop a background dev server before starting the `starter` preview.
 
-**Which tests to run when.** Timings measured 2026-11-10 on Rich's M1 Air.
+**Which tests to run when.** Timings measured 2026-11-10 on Rich's M1 Air (the unit tests' on
+2026-12-03).
 - **After every phase** (builders): `pnpm check` (about 40 s), `pnpm --filter caracms test:unit`
-  (about 2½ minutes), and only the browser files for the area the phase touched, e.g.
+  (the quick unit tests, about 15 s), and only the slow files for the area the phase touched,
+  by name: its slow unit files and its browser files, e.g.
   `node --test --experimental-strip-types test/media-*.browser.test.ts` from
-  `packages/caracms`. Not the whole browser suite: it's about 9 minutes, and a phase's
-  change rarely reaches the rest.
+  `packages/caracms`. Not the slow unit suite or the whole browser suite: the browser suite is
+  about 9 minutes, and a phase's change rarely reaches the rest.
+  - **Quick and slow unit tests.** A unit test file that builds or renders a site, starts a
+    server or runs the CLI as a process is named `*.slow.test.ts`;
+    `pnpm --filter caracms test:unit:slow` runs them all (43 files, a bit over a minute, most of
+    what the unit tests used to take). Every other unit file is quick and runs in `test:unit`.
+    A new unit file that takes more than a couple of seconds on its own gets the suffix.
 - **Once, at the end** (the orchestrator's test pass): the slow tests the change needs, picked
   from the diff by `pnpm --filter caracms test:pick <base> --run` from the repo root (`<base>`: the
   commit before the run's first; without `--run` it only prints the picks, each with its reason,
-  and what it skipped). In one breath: each changed folder picks its area's browser files;
-  touching the editor's core adds one broad browser file per main screen; any change to how the
+  and what it skipped). In one breath: all the slow unit tests whenever the package changed
+  (they go through whole sites, so they aren't picked by area); each changed folder picks its
+  area's browser files; touching the editor's core adds one broad browser file per main screen; any change to how the
   editor looks (`.css`, `*-css.ts`, `.tsx` under `src/editor/`) runs the whole visual pass; the
   starter's tests run whenever `src/` or `starter/` changed. An edit to the pinned demo
   (`test/fixtures/demo-content/`, or an existing file in `demo-site/`) runs everything, since
@@ -56,18 +64,23 @@ Only one thing can hold 4326, so stop a background dev server before starting th
     `pnpm --filter caracms-starter test` (about 40 s; it builds its own copy of the demo, so no
     `pnpm build` first, and its wraps check runs in Chromium).
   A visual phase may run `node --experimental-strip-types test/mockup-diff.ts <state…>` for its own states.
-- **The full run** (all three full suites): before a minor or major npm publish, or when Rich
-  asks for one. Before every publish, also `pnpm --filter caracms test:release`
-  (`test/*.release.test.ts`, a few minutes): the packed tarball installed into a plain site, and
-  `look-same`, the adopt skill's look-the-same script, run end to end.
-  - **A patch publish** (0.x.y → 0.x.y+1, a fix) runs `test:pick` from the last published
-    version's commit, plus `test:release`, not the full run. The last published version's commit
-    is the second line of `git log -G'"version":' --oneline -- packages/caracms/package.json` once
-    the new version commit is in. This repo's history starts at its first public commit, so the
-    first release after it has no earlier version commit to pick from: that one is a full run. A
-    fix rarely reaches past its own area, and what a publish can
-    break on its own (the packed package in a plain site) is what `test:release` covers.
-- `pnpm --filter caracms test` runs unit, browser and visual in turn.
+- **The full run** (every suite): before a major npm publish, or when Rich asks for one.
+- **Before every publish:** `pnpm --filter caracms release-check`, started in the background
+  with no time limit: it takes many minutes, and a run cut off part-way has checked nothing. It
+  runs `check`, the quick unit tests, the picker's choices from the commit of the version npm
+  has, then `test:release` (`test/*.release.test.ts`, a few minutes: the packed tarball
+  installed into a plain site, and `look-same`, the adopt skill's look-the-same script, run end
+  to end). `--full` makes it the full run, and a major version gets one without asking;
+  `--base <commit>` picks from another commit. It carries on past a failing step, keeps each
+  step's output in a log file, and ends with one line per step and an exit code, so don't wrap
+  it in a shell loop, chain it with `&&` or pipe it through `tail`. A test file that fails in
+  its suite and passes on its own is reported as flaky and doesn't fail the run: name it in the
+  release's report.
+  - Why a patch or minor publish isn't a full run: a release's changes rarely reach past their
+    own areas (the one bug in a month, above), the visual pass still runs whenever the look
+    changed, and what a publish can break on its own (the packed package in a plain site) is
+    what `test:release` covers.
+- `pnpm --filter caracms test` runs the quick unit, slow unit, browser and visual suites in turn.
 - **Two browser files at a time is the ceiling on this Mac.** Four at a time (tried
   2026-11-10) made each test about twice as slow, saved nothing overall, and timed one out.
 

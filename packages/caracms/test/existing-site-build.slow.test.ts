@@ -1,7 +1,7 @@
 // M8 test pass: Acceptance 5 (the YAML content collections of weekend-bikes still build and render
 // after `init --write`) and Acceptance 12 (`/about` stays the code route after init, and once the
 // agent swaps `about.astro` for `content/pages/about.json` the document serves it).
-// init.test.ts has the same site shapes without a content collection or the swap.
+// init.slow.test.ts has the same site shapes without a content collection or the swap.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';

@@ -1,5 +1,5 @@
 // Form rows, Acceptance 20's other half: a rows field's controls are `required` only when the
-// field is required (form-rows-render.test.ts holds the required case). The rows config's booking
+// field is required (form-rows-render.slow.test.ts holds the required case). The rows config's booking
 // form with its Bookings field made optional, rendered through Astro's container.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';

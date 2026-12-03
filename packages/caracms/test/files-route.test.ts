@@ -1,7 +1,7 @@
 // M6c Decision 6: the public file route's handler (files-route.ts) on plain Requests, with the
 // in-memory bucket (CARACMS_MEDIA=memory) and injected limiters. Acceptance 4–8 and 10, and
 // the bucket seam's `get` (S3 over a fake fetch, and the memory bucket). The same route served
-// by `astro dev` is files-served.test.ts.
+// by `astro dev` is files-served.slow.test.ts.
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { MemoryBucket, s3Bucket } from '../src/editor/server/media/bucket.ts';

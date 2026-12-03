@@ -4,7 +4,7 @@
  * config Tina writes there), Markdown and MDX documents with YAML frontmatter and a body
  * (`isBody`), a page built from templates, and images under `public/uploads/` (repo-based
  * media, served at `/uploads/…`). For the caracms-tina script's tests (tina-markdown.test.ts,
- * m9-tina-script.test.ts).
+ * m9-tina-script.slow.test.ts).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

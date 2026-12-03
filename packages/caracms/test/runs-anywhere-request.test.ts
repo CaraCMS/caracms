@@ -1,6 +1,6 @@
 // Runs anywhere: the request side. The visitor's IP from
 // `caracms start`'s gate alone in production, and the 503 without it (Decision 8; acceptance
-// checks 14–17, the gate's own half is gate.test.ts), and the site's address: the chain for
+// checks 14–17, the gate's own half is gate.slow.test.ts), and the site's address: the chain for
 // emailed links and trusted domains (check 10), and the sentence naming SITE_URL when the site
 // is opened at another address (Decision 7; check 11).
 import assert from 'node:assert/strict';

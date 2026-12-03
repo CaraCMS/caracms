@@ -84,7 +84,7 @@ describe('fragment links render (trial item 2)', () => {
 			assert.equal(usableHref(href), href);
 			assert.deepEqual(renderValue(link({ addressOnly: true }), { href }), { href });
 		}
-		// What still can't render is null (and validate warns for it: validate.test.ts).
+		// What still can't render is null (and validate warns for it: validate.slow.test.ts).
 		assert.equal(renderValue(link({ addressOnly: true }), { href: 'javascript:alert(1)' }), null);
 	});
 });

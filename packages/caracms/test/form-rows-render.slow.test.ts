@@ -1,6 +1,6 @@
 // Form rows and sourced selects, the page (Acceptance 1, 20, 24): `<Form>` on the fixture's rows
 // config (test/fixtures/demo-site/caracms.rows.config.ts: the workshops collection and the booking
-// form), rendered through Astro's container as site-form-render.test.ts does. The script's part
+// form), rendered through Astro's container as site-form-render.slow.test.ts does. The script's part
 // (Add, Remove, narrowing) is the browser's: Acceptance 21.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';

@@ -4,7 +4,7 @@
 //
 // Plain JavaScript with Node built-ins only: it runs on Node 22.12 with no flags, so
 // nothing here may import the package's TypeScript. That's why the upload route's rules
-// are written out again below, and why `test/media-import.test.ts` runs both on the same
+// are written out again below, and why `test/media-import.slow.test.ts` runs both on the same
 // inputs, so the two can't drift:
 //
 // - **The type and size are the bytes'** (src/editor/server/media/sniff.ts, `sniffImage`):

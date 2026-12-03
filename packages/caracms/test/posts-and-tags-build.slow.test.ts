@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { count, pagedSite, root, startRenderer, type Renderer } from './helpers/site-render.ts';
 
-/** Made up, as in site-build-variants.test.ts: the pinned content has images. */
+/** Made up, as in site-build-variants.slow.test.ts: the pinned content has images. */
 const FAKE_MEDIA_ENV = {
 	CARACMS_MEDIA_URL: 'https://img.example.test',
 	IMGPROXY_KEY: '6275696c642d746573742d6b6579',

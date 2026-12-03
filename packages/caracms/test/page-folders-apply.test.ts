@@ -1,5 +1,5 @@
 // Page folders, the Apply and the stores (the spec's Acceptance checks),
-// without a browser, driven through the stores on a temp site as arrange-pages.test.ts does:
+// without a browser, driven through the stores on a temp site as arrange-pages.slow.test.ts does:
 // - local: a folder-only Apply (check 2), Remove and an emptied folder (8, 9), Change address…
 //   (9, 12), Delete… and a reused slug (13), putting a folder in and taking it out of the
 //   addresses with no self-redirect or cycle (15–17), a group taken out with a folder inside it or

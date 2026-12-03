@@ -1,6 +1,6 @@
 // `caracms start` on the real built starter (M6 Decision 2): the adapter's own handler
 // behind the gate, so prerendered pages and static files, which the adapter sends
-// before Astro's middleware, get the password and the robots header too. gate.test.ts
+// before Astro's middleware, get the password and the robots header too. gate.slow.test.ts
 // covers the rules on a stub; this proves the handler export and the header-keeping
 // against what the adapter really writes. And Decision 8 on the real bundle: without the
 // gate (`node dist/server/entry.mjs`), a forged x-caracms-client-ip gets the 503; behind it,

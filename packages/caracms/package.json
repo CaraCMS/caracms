@@ -41,13 +41,15 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "pnpm run test:unit && pnpm run test:browser && pnpm run test:visual",
-    "test:unit": "node --test --experimental-strip-types $(find test starlight-kit/test -name '*.test.ts' ! -name '*.browser.test.ts' ! -name '*.visual.test.ts' ! -name '*.release.test.ts' ! -path 'starlight-kit/test/site/*' | sort)",
+    "test": "pnpm run test:unit && pnpm run test:unit:slow && pnpm run test:browser && pnpm run test:visual",
+    "test:unit": "node --test --experimental-strip-types $(find test starlight-kit/test -name '*.test.ts' ! -name '*.slow.test.ts' ! -name '*.browser.test.ts' ! -name '*.visual.test.ts' ! -name '*.release.test.ts' ! -path 'starlight-kit/test/site/*' | sort)",
+    "test:unit:slow": "node --test --experimental-strip-types $(find test starlight-kit/test -name '*.slow.test.ts' ! -path 'starlight-kit/test/site/*' | sort)",
     "test:browser": "node --test --experimental-strip-types --test-concurrency=2 $(find test -name '*.browser.test.ts' | sort)",
     "test:visual": "node --test --experimental-strip-types --test-concurrency=3 $(find test -name '*.visual.test.ts' | sort)",
     "check": "tsc --noEmit -p tsconfig.json && astro check --root .",
     "test:pick": "node --experimental-strip-types test/pick.ts",
-    "test:release": "node --test --experimental-strip-types $(find test -name '*.release.test.ts' | sort)"
+    "test:release": "node --test --experimental-strip-types $(find test -name '*.release.test.ts' | sort)",
+    "release-check": "node --experimental-strip-types test/release-check.ts"
   },
   "dependencies": {
     "@mux/mux-player": "3.13.4",

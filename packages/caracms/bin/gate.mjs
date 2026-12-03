@@ -242,7 +242,7 @@ export function pageBesideFolder(clientDir, views) {
 
 /**
  * Site Settings' redirects, as the package reads them (src/redirects.ts; kept in step by
- * gate.test.ts): `/path` addresses without a trailing slash; an entry that isn't two of
+ * gate.slow.test.ts): `/path` addresses without a trailing slash; an entry that isn't two of
  * them, goes nowhere or repeats a `from` is dropped.
  */
 export function redirectAddress(value) {

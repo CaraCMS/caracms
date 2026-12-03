@@ -1,7 +1,7 @@
 // M5b Phase 2: the media server (Decisions 6, 7, 9 and 12) on the memory backends
 // (`CARACMS_MEDIA=memory`: the in-memory bucket and the fake Mux), never the real bucket
 // or Mux. The routes' handler is called directly, in local mode (a site on disk) and in
-// live mode (the in-memory GitHub and the Redis stand-in). media-routes.test.ts serves
+// live mode (the in-memory GitHub and the Redis stand-in). media-routes.slow.test.ts serves
 // the same routes from a dev server, behind the guard.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

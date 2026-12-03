@@ -1,5 +1,5 @@
 // Page folders, the server's edges, driven through the local
-// store on a temp site, as arrange-pages.test.ts does:
+// store on a temp site, as arrange-pages.slow.test.ts does:
 // - a live group keeps its folder when a page arrives at its address (create, Change address…,
 //   an Apply); a dead slug is still cleared (Decision 9);
 // - check 21: a member must be one address part naming something directly at its level; the

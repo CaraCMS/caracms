@@ -33,7 +33,8 @@ describe('Acceptance 3: the starter\'s tests read their own pinned content', () 
 
 	test('the package-feature tests moved to the package: each is there, and none is left here', () => {
 		for (const moved of ['render', 'fields-render', 'columns-render', 'file-links-render', 'form-render', 'media-render', 'media-build', 'port-readiness-build', 'build-variants']) {
-			assert.ok(existsSync(join(packageTests, `site-${moved}.test.ts`)), `site-${moved}.test.ts`);
+			// They build or render a site, so they're among the package's slow unit tests.
+			assert.ok(existsSync(join(packageTests, `site-${moved}.slow.test.ts`)), `site-${moved}.slow.test.ts`);
 			assert.ok(!own.includes(`${moved}.test.ts`), `${moved}.test.ts is still in starter/test`);
 		}
 		assert.ok(existsSync(join(packageTests, 'helpers/site-render.ts')), 'the helper that builds the fixture site went with them');

@@ -1,7 +1,7 @@
 // Posts and tags, the package's part (Decisions 12, 14, 15, 16; Acceptance 18 and 20): a page
 // number reaching blocks, the " — page N" title, and reads shared across a production build on the
 // disk source only. The fixture site's paged list (Acceptance 20's 300-post build) is in
-// posts-and-tags-build.test.ts.
+// posts-and-tags-build.slow.test.ts.
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

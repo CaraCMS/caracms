@@ -29,7 +29,7 @@ const REACHES_STARTER: Record<string, string> = {
 	'gate-built.test.ts': 'Decision 1 exception: `caracms start` on starter/dist',
 	'page-edit.browser.test.ts': 'Decision 1 exception: no overlays in starter/dist/client',
 	'live-auth.test.ts': "reads starter/content/site-settings.json as data (the demo's editors are not real people)",
-	'init.test.ts': "M8: init's Railway template and the versions it adds stay the starter's (.railway/railway.ts, package.json)",
+	'init.slow.test.ts': "M8: init's Railway template and the versions it adds stay the starter's (.railway/railway.ts, package.json)",
 };
 
 describe('Acceptance 1: no package test copies, renders or builds the starter\'s code', () => {

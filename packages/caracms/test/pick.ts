@@ -2,6 +2,7 @@
 //
 //   pnpm --filter caracms test:pick <base>          print the picked files and why
 //   pnpm --filter caracms test:pick <base> --run    and run them
+//   pnpm --filter caracms test:pick <base> --json   the picks alone, for release-check.ts
 //
 // <base> is the commit the change started from (a run's first commit's parent, or `main`).
 // The diff is <base> against the working tree, plus untracked files, so new tests count.
@@ -9,8 +10,9 @@
 //
 // The rules, in one breath: each changed path picks its area's tests (AREAS); touching
 // the editor's core adds one broad browser file per main screen (CORE_SET); any change to
-// how the editor looks runs the whole visual pass; the full browser suite is for a publish,
-// or when one is asked for. In detail:
+// how the editor looks runs the whole visual pass; the full browser suite is for a major
+// version, or when one is asked for (a patch or minor publish runs these picks from the
+// published version's commit: test/release-check.ts). In detail:
 //
 // - Browser: the smoke pair whenever src/ changed, the areas' files, CORE_SET when a CORE
 //   path changed, and any test file the diff touched.
@@ -22,6 +24,11 @@
 //   a helper, one hop, never a hub). An edit to the pinned demo (anything in demo-content/, an
 //   existing file in demo-site/) runs everything; its generated schemas/ count for nothing.
 // - The starter's tests whenever src/ or starter/ changed.
+// - The slow unit tests (`*.slow.test.ts`: they build or render a site, start a server or run
+//   the CLI): all of them, once, whenever anything in the package but its docs changed, or a
+//   dependency did. They aren't picked by area: together they take about as long as a few
+//   browser files, and most of them go through a whole site. The quick unit tests
+//   (`test:unit`) aren't the picker's: they run after every phase.
 //
 // Keeping it current fails safe: a browser or visual file no row names always runs (and
 // is listed, so it gets a row), and a path under src/editor/ or src/components/ that no row,
@@ -250,7 +257,7 @@ const AREAS: Area[] = [
 		],
 		tests: [
 			'media-*.browser.test.ts', // the library on the stage and Delete: media-library.browser.test.ts
-			'media-delete-*.test.ts', // Delete's server tests (unit: run by test:unit; the picker only runs browser and visual files)
+			'media-delete-*.test.ts', // Delete's server tests (quick unit tests: run by test:unit, never by the picker)
 			'alt-from.browser.test.ts',
 			'files.browser.test.ts',
 			'grid.browser.test.ts',
@@ -409,6 +416,7 @@ const pkgPrefix = pkgDir.slice(root.length + 1) + '/'; // packages/caracms/
 const allTests = readdirSync(testDir).sort();
 const browserFiles = allTests.filter((f) => f.endsWith('.browser.test.ts'));
 const visualFiles = allTests.filter((f) => f.endsWith('.visual.test.ts'));
+const slowUnitFiles = allTests.filter((f) => f.endsWith('.slow.test.ts'));
 
 const toRegex = (p: string) => new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
 const expand = (patterns: string[]) => allTests.filter((f) => patterns.some((p) => toRegex(p).test(f)));
@@ -423,13 +431,17 @@ const pick = (file: string, why: string) => {
 
 let srcChanged = false;
 let starter = false;
+let slowUnit = ''; // why the slow unit tests run, or '' when they don't
 let full = '';
 const notes: string[] = [];
 
 for (const [status, path] of changed) {
 	if (path.startsWith('starter/')) starter = true;
+	// A dependency moved: the slow unit tests build sites on whatever is installed.
+	if (path === 'pnpm-lock.yaml' || path === 'package.json') slowUnit ||= `a dependency may have changed (${path})`;
 	if (!path.startsWith(pkgPrefix)) continue;
 	const rel = path.slice(pkgPrefix.length); // src/…, test/…
+	if (!rel.endsWith('.md')) slowUnit ||= `the package changed (${rel})`;
 	if (rel.startsWith('src/')) {
 		const src = rel.slice(4);
 		if (src.endsWith('.md') || under(src, QUIET)) continue;
@@ -499,6 +511,11 @@ if (full) {
 // ---------------------------------------------------------------------------------------
 
 const list = (m: Map<string, string>) => [...m].sort(([a], [b]) => a.localeCompare(b));
+const files = (m: Map<string, string>) => list(m).map(([f]) => `test/${f}`);
+if (args.includes('--json')) {
+	console.log(JSON.stringify({ browser: files(browser), visual: files(visual), slowUnit: Boolean(slowUnit), starter }));
+	process.exit(0);
+}
 const say = (s = '') => console.log(s);
 say(`Diff from ${base}: ${changed.length} files${srcChanged ? '' : ', none under packages/caracms/src'}`);
 if (full) say(`Full run: ${full}`);
@@ -507,30 +524,32 @@ say(`Browser: ${browser.size} of ${browserFiles.length} files`);
 for (const [f, why] of list(browser)) say(`  ${f}  — ${why}`);
 say(`Visual: ${visual.size} of ${visualFiles.length} files`);
 for (const [f, why] of list(visual)) say(`  ${f}  — ${why}`);
+say(`Slow unit: ${slowUnit ? `all ${slowUnitFiles.length} files  — ${slowUnit}` : 'no'}`);
 say(`Starter: ${starter ? 'yes' : 'no'}`);
 say();
 const skippedB = browserFiles.length - browser.size;
 const skippedV = visualFiles.length - visual.size;
 if (skippedB || skippedV) {
 	say(`Skipped: ${skippedB} browser and ${skippedV} visual files, outside what this diff touched.`);
-	say('The full run (pnpm --filter caracms test) is for an npm publish, or when one is asked for.');
+	say('The full run (pnpm --filter caracms test) is for a major version, or when one is asked for.');
 }
 for (const n of notes) say(`Note: ${n}`);
 if (unmapped.length) say(`Note: ${unmapped.length} test file(s) in no row always run until they get one: ${unmapped.join(', ')}`);
 if (stale.length) say(`Note: these patterns in test/pick.ts match no test file (stale?): ${stale.join(', ')}`);
 
 const commands: string[][] = [];
-const files = (m: Map<string, string>) => list(m).map(([f]) => `test/${f}`);
 if (browser.size) commands.push(['node', '--test', '--experimental-strip-types', '--test-concurrency=2', ...files(browser)]);
 if (visual.size) commands.push(['node', '--test', '--experimental-strip-types', '--test-concurrency=3', ...files(visual)]);
 say();
 say('Run (from packages/caracms):');
+if (slowUnit) say('  pnpm --filter caracms test:unit:slow');
 for (const c of commands) say(`  ${c.join(' ')}`);
 if (starter) say('  pnpm --filter caracms-starter test');
-if (!commands.length && !starter) say('  nothing');
+if (!commands.length && !starter && !slowUnit) say('  nothing');
 
 if (run) {
 	let failed = false;
+	if (slowUnit) failed = spawnSync('pnpm', ['run', 'test:unit:slow'], { cwd: pkgDir, stdio: 'inherit' }).status !== 0 || failed;
 	for (const c of commands) failed = spawnSync(c[0], c.slice(1), { cwd: pkgDir, stdio: 'inherit' }).status !== 0 || failed;
 	if (starter) failed = spawnSync('pnpm', ['--filter', 'caracms-starter', 'test'], { cwd: pkgDir, stdio: 'inherit' }).status !== 0 || failed;
 	process.exit(failed ? 1 : 0);

@@ -7,11 +7,17 @@
  *   `fetch` ({ id } → { id, title, text, url, metadata: { markdown } }), each answering one
  *   `text` content item holding JSON. An unknown id is a tool error, not a 500.
  * - Stateless: the v2 library's `createMcpHandler`, a fresh server per request.
- * - No sign-in: the pages are public anyway. A rate limit per client against runaway bots, off
- *   under `astro dev`.
- * - A browser (`GET` accepting HTML) gets a short setup page (browser-page.ts); any other `GET`,
- *   and `DELETE` or any other method, gets 405 `Allow: POST`.
- * - One `[mcp]` log line per tool call, with no IP.
+ * - No sign-in on a public or unlisted site: anyone can read the pages anyway. On a private site
+ *   caracms start's gate has already checked every request (a session, or a reader's key as
+ *   `Authorization: Bearer` or in the address `/mcp/<key>`, which the gate rewrites to `/mcp`), so
+ *   this server still asks for nothing. A rate limit per client against runaway bots, off under
+ *   `astro dev`.
+ * - A browser (`GET` accepting HTML) gets a short setup page (browser-page.ts); on a private site,
+ *   with the person's own key (`access`, access.ts), sent `Cache-Control: no-store`. Any other
+ *   `GET`, and `DELETE` or any other method, gets 405 `Allow: POST`.
+ * - One `[mcp]` log line per tool call, with no IP, and never a key: anything shaped like one, or
+ *   like a `Bearer` value, is blanked out of every line, whatever it came in (a query an AI pasted
+ *   a key into, a library's error message).
  * - The server's name is Home's title and its instructions open with Home's description.
  *
  * Runs in plain Node (no `astro:` or `virtual:` imports); routes/mcp.ts wires it to Astro.
@@ -19,6 +25,7 @@
 import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { markdownUrl } from '../llms.ts';
+import type { PageAccess } from './access.ts';
 import { browserPage } from './browser-page.ts';
 import { pageId, type McpPage, type McpSite } from './pages.ts';
 import { clientKey, createRateLimiter, tooManyRequests } from './rate-limit.ts';
@@ -37,6 +44,8 @@ export type McpOptions = {
 	example?: string | null;
 	/** The site's stylesheet for the browser page, as text (`mcp: { css }`). */
 	css?: string | null;
+	/** What the browser page shows this person (access.ts); the open page when left out. */
+	access?: (request: Request) => Promise<PageAccess>;
 	/** The limiter's clock, for tests. */
 	now?: () => number;
 };
@@ -49,6 +58,12 @@ const logValue = (text: string): string => {
 	const line = text.replace(/\s+/g, ' ').trim();
 	return JSON.stringify(line.length > 100 ? `${line.slice(0, 100)}…` : line);
 };
+
+/**
+ * A reader's key (caracms's `crk1_<payload>.<mac>`, repeated here: the kit imports only what the
+ * package exports) or a `Bearer` value, blanked out of a log line.
+ */
+export const withoutKeys = (line: string): string => line.replace(/crk1_[A-Za-z0-9_-]*(\.[A-Za-z0-9_-]*)?/g, 'crk1_…').replace(/\b(Bearer)\s+[^\s"',;]+/gi, '$1 …');
 
 /** A tool's answer: the object as `structuredContent`, and the same value as JSON in one `text` item (what ChatGPT's connectors read). */
 const json = (value: Record<string, unknown>): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value });
@@ -121,7 +136,8 @@ function server(site: McpSite, base: string, log: (line: string) => void): McpSe
 /** The `/mcp` route's handler: `request` in, `Response` out. */
 export function mcpHandler(options: McpOptions): (request: Request) => Promise<Response> {
 	const { dev: inDev, example, css } = options;
-	const log = options.log ?? ((line: string) => console.log(line));
+	const write = options.log ?? ((line: string) => console.log(line));
+	const log = (line: string) => write(withoutKeys(line));
 	const limiter = inDev ? null : createRateLimiter(options.now ? { now: options.now } : {});
 	const baseOf = (request: Request) => (options.siteUrl ?? new URL(request.url).origin).replace(/\/+$/, '');
 
@@ -144,8 +160,11 @@ export function mcpHandler(options: McpOptions): (request: Request) => Promise<R
 		}
 		if (request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html')) {
 			const site = await options.site();
-			return new Response(browserPage(site.name, `${baseOf(request)}/mcp`, example ?? null, css ?? null), {
-				headers: { 'Content-Type': 'text/html; charset=utf-8', Vary: 'Accept', 'X-Robots-Tag': 'noindex' },
+			const access: PageAccess = options.access ? await options.access(request) : { kind: 'open' };
+			// A private site's page is the person's own (it may hold their key): no cache keeps it.
+			const personal: Record<string, string> = access.kind === 'open' ? {} : { 'Cache-Control': 'no-store' };
+			return new Response(browserPage(site.name, `${baseOf(request)}/mcp`, example ?? null, css ?? null, access), {
+				headers: { 'Content-Type': 'text/html; charset=utf-8', Vary: 'Accept', 'X-Robots-Tag': 'noindex', ...personal },
 			});
 		}
 		return new Response('Method not allowed. This MCP server takes POST.', {

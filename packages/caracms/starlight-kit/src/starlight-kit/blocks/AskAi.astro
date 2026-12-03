@@ -6,6 +6,10 @@
  *
  * The connector's name is Home's title and its address the site's public one plus `/mcp`, as
  * the page actions and `/mcp` use.
+ *
+ * On a private site the two Connect buttons are left out: they hand over `/mcp` with no key, and
+ * a private site's `/mcp` needs one. How it works stays; that page gives a signed-in person their
+ * key (../visibility.ts).
  */
 import Block from 'caracms/components/Block.astro';
 import Text from 'caracms/components/Text.astro';
@@ -15,12 +19,14 @@ import { site } from 'virtual:caracms/config';
 import { build } from 'virtual:caracms/public';
 import { mcp } from 'virtual:starlight-kit/config';
 import { claudeInstallUrl, mcpEndpoint } from '../mcp/links.ts';
+import { aiOffers, visibilityOf } from '../visibility.ts';
 import { ASK_AI_BODY, ASK_AI_TITLE, type AskAiData } from './ask-ai.ts';
 
 type Props = BlockProps<AskAiData>;
 const { block, cms } = Astro.props;
 const name = mcp ? ((await contentReader(site).document('pages', 'index'))?.title ?? 'Docs') : '';
 const endpoint = mcpEndpoint(build.siteUrl ?? Astro.url.origin);
+const { connect } = aiOffers(visibilityOf(site));
 ---
 
 {
@@ -30,12 +36,16 @@ const endpoint = mcpEndpoint(build.siteUrl ?? Astro.url.origin);
 				<Text cms={cms} field="title" value={block.title || ASK_AI_TITLE} as="p" class="ask-ai-title" />
 				<Text cms={cms} field="body" value={block.body || ASK_AI_BODY} as="p" class="ask-ai-body" />
 				<div class="ask-ai-actions">
-					<a class="ask-ai-button primary" href={claudeInstallUrl(name, endpoint)} target="_blank" rel="noopener noreferrer">
-						Connect to Claude
-					</a>
-					<a class="ask-ai-button" href="/mcp#chatgpt">
-						Connect to ChatGPT
-					</a>
+					{connect && (
+						<a class="ask-ai-button primary" href={claudeInstallUrl(name, endpoint)} target="_blank" rel="noopener noreferrer">
+							Connect to Claude
+						</a>
+					)}
+					{connect && (
+						<a class="ask-ai-button" href="/mcp#chatgpt">
+							Connect to ChatGPT
+						</a>
+					)}
 					<a class="ask-ai-more" href="/mcp">
 						How it works
 					</a>

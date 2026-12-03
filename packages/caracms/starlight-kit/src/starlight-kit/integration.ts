@@ -13,6 +13,9 @@
  *   /mcp                 an MCP server over the same pages, only with `mcp: true`   routes/mcp.ts
  *                        (on demand, not prerendered)
  *
+ * On an unlisted or private site (caracms.config's `visibility`) the pages are kept out of search:
+ * middleware.ts edits Starlight's head, and the build's Starlight sitemap is deleted (visibility.ts).
+ *
  * Options: `groupLabels`, labels for sidebar groups that are folders with no page of their
  * own, keyed by the folder's path (sidebar.ts); `mcp`, switch on `/mcp` (default off, so a
  * site copying the kit doesn't get a public endpoint by surprise), `true` or
@@ -23,10 +26,13 @@
  * Assumes: listed in astro.config's `integrations` beside caracms's (whose
  * `virtual:caracms/config` the routes read).
  */
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration } from 'astro';
+import { BUILD_INFO_FILE } from 'caracms';
 import type { GroupLabels } from './sidebar.ts';
+import { hiddenFromSearch, isSitemapFile, visibilityOf } from './visibility.ts';
 
 /**
  * `/mcp` on, optionally with the site's own words: `product`, the product the help is about
@@ -63,7 +69,7 @@ export function starlightKit(options: StarlightKitOptions = {}): AstroIntegratio
 	return {
 		name: 'starlight-kit',
 		hooks: {
-			'astro:config:setup': ({ injectRoute, updateConfig }) => {
+			'astro:config:setup': ({ injectRoute, updateConfig, addMiddleware }) => {
 				updateConfig({
 					vite: {
 						plugins: [
@@ -80,10 +86,44 @@ export function starlightKit(options: StarlightKitOptions = {}): AstroIntegratio
 				injectRoute({ pattern: '/llms.txt', entrypoint: at('llms.txt.ts'), prerender: true });
 				injectRoute({ pattern: '/llms-full.txt', entrypoint: at('llms-full.txt.ts'), prerender: true });
 				if (mcpOn) injectRoute({ pattern: '/mcp', entrypoint: at('mcp.ts'), prerender: false });
+				// An unlisted or private site's pages: noindex, no canonical link (middleware.ts; a no-op on a public site).
+				addMiddleware({ entrypoint: new URL('./middleware.ts', import.meta.url), order: 'post' });
+				// ...and no Starlight sitemap. Added at the end of the list, so it runs after the sitemap is written,
+				// wherever the kit sits beside Starlight (which puts its sitemap straight after itself).
+				updateConfig({ integrations: [noSitemapWhenHidden()] });
 			},
 			'astro:config:done': ({ config: astro }) => {
 				clientDir = fileURLToPath(astro.build.client);
 				rootDir = fileURLToPath(astro.root);
+			},
+		},
+	};
+}
+
+/**
+ * Deletes Starlight's sitemap (`/sitemap-index.xml` and its parts) after an unlisted or private
+ * build: Starlight adds `@astrojs/sitemap` whenever the site has an address and has no switch to
+ * leave it out. The visibility is read from what caracms writes beside the built server
+ * (`BUILD_INFO_FILE`, written by caracms's own build:done, which runs first: caracms is listed
+ * first), since the site's config isn't in reach of an integration's hooks.
+ */
+function noSitemapWhenHidden(): AstroIntegration {
+	let serverDir: URL | null = null;
+	return {
+		name: 'starlight-kit-no-sitemap-when-hidden',
+		hooks: {
+			'astro:config:done': ({ config }) => {
+				serverDir = config.build.server;
+			},
+			'astro:build:done': ({ dir, logger }) => {
+				const info = serverDir ? new URL(BUILD_INFO_FILE, serverDir) : null;
+				if (!info || !existsSync(info)) return;
+				const { visibility } = JSON.parse(readFileSync(info, 'utf8')) as { visibility?: string };
+				if (!hiddenFromSearch(visibilityOf({ visibility }))) return;
+				const client = fileURLToPath(dir);
+				const gone = readdirSync(client).filter(isSitemapFile);
+				for (const name of gone) rmSync(join(client, name));
+				if (gone.length) logger.info(`no sitemap on a ${visibility} site: removed ${gone.join(', ')}`);
 			},
 		},
 	};

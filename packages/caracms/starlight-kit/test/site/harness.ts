@@ -65,8 +65,15 @@ const freePort = () =>
 		});
 	});
 
+/**
+ * How to build the copy: `visibility` written into its caracms.config (an unlisted or private build
+ * keeps its pages out of search, and a private one changes the page actions), and `env` added to
+ * the build's (`SITE_URL`, say, so there is an address for a canonical link and a sitemap).
+ */
+export type BuildOptions = { visibility?: 'public' | 'unlisted' | 'private'; env?: Record<string, string> };
+
 /** Builds the site (its content + `fixtures`: page JSON by path under content/pages/, e.g. `guides/x.json`). */
-export async function build(fixtures: Record<string, unknown> = {}): Promise<Built> {
+export async function build(fixtures: Record<string, unknown> = {}, options: BuildOptions = {}): Promise<Built> {
 	mkdirSync(path.join(repo, '.astro'), { recursive: true });
 	const dir = mkdtempSync(path.join(repo, '.astro/test-build-'));
 	const servers: Server[] = [];
@@ -79,13 +86,19 @@ export async function build(fixtures: Record<string, unknown> = {}): Promise<Bui
 			if (existsSync(path.join(repo, name))) cpSync(path.join(repo, name), path.join(dir, name), { recursive: true });
 		}
 		const config = path.join(dir, 'caracms.config.ts');
-		writeFileSync(config, readFileSync(config, 'utf8').replace(/^\s*services: 'cloud',\n/m, ''));
+		let configText = readFileSync(config, 'utf8').replace(/^\s*services: 'cloud',\n/m, '');
+		if (options.visibility) {
+			configText = /^\s*visibility: '[a-z]+',$/m.test(configText)
+				? configText.replace(/^(\s*)visibility: '[a-z]+',$/m, `$1visibility: '${options.visibility}',`)
+				: configText.replace(/defineSite\(\{\n/, `defineSite({\n\tvisibility: '${options.visibility}',\n`);
+		}
+		writeFileSync(config, configText);
 		for (const [file, page] of Object.entries(fixtures)) {
 			const target = path.join(dir, 'content/pages', file);
 			mkdirSync(path.dirname(target), { recursive: true });
 			writeFileSync(target, JSON.stringify(page, null, '\t'));
 		}
-		await run(process.execPath, [binOf('astro'), 'build'], { cwd: dir, env: { ...process.env, CI: '1' }, maxBuffer: 64 * 1024 * 1024 });
+		await run(process.execPath, [binOf('astro'), 'build'], { cwd: dir, env: { ...process.env, CI: '1', ...options.env }, maxBuffer: 64 * 1024 * 1024 });
 	} catch (error) {
 		await close();
 		throw error;

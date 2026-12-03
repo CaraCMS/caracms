@@ -20,11 +20,18 @@
  * - One listener on `document`, by `data-copy-markdown` / `data-copy-text`, so nothing needs
  *   wiring per button.
  *
+ * - On a private site (visibility.ts): no Ask Claude / Ask ChatGPT and no Connect links, since an
+ *   AI service reaching the page or `/mcp` has no pass (the `/mcp` page gives a signed-in person
+ *   a key instead); Copy page and Copy connector URL stay, and a Sign out button joins the row.
+ *   The menu is left out when nothing is left in it.
+ *
  * Nothing here is site-specific: the site's name comes in as a prop; Starlight's colours and
  * sizes only.
  */
 import { Icon } from '@astrojs/starlight/components';
+import { site } from 'virtual:caracms/config';
 import { claudeInstallUrl, mcpEndpoint } from './mcp/links.ts';
+import { aiOffers, SIGN_OUT_PATH, visibilityOf } from './visibility.ts';
 
 type Props = {
 	href: string;
@@ -42,6 +49,8 @@ const ask = [
 	{ label: 'Ask ChatGPT', url: `https://chatgpt.com/?hints=search&q=${encodeURIComponent(prompt)}` },
 ];
 const endpoint = mcpEndpoint(siteUrl);
+const offers = aiOffers(visibilityOf(site));
+const menu = offers.ask || mcpName !== null;
 ---
 
 <div class="page-actions not-content">
@@ -52,41 +61,57 @@ const endpoint = mcpEndpoint(siteUrl);
 		</svg>
 		<span data-label>Copy page</span>
 	</button>
-	<details class="ai-menu" data-ai-menu>
-		<summary class="page-action">
-			<span>Use with AI</span>
-			<Icon name="down-caret" size="0.9rem" class="ai-caret" />
-		</summary>
-		<div class="ai-panel">
-			<p class="ai-heading">This page</p>
-			{
-				ask.map(({ label, url }) => (
-					<a class="ai-item" href={url} target="_blank" rel="noopener noreferrer">
-						<span>{label}</span>
-						<Icon name="external" size="0.85rem" />
-					</a>
-				))
-			}
-			{
-				mcpName && (
-					<>
-						<p class="ai-heading">All of {mcpName}</p>
-						<p class="ai-why">Connect once, and it answers your questions from this help.</p>
-						<a class="ai-item" href={claudeInstallUrl(mcpName, endpoint)} target="_blank" rel="noopener noreferrer">
-							<span>Connect to Claude</span>
-							<Icon name="external" size="0.85rem" />
-						</a>
-						<a class="ai-item" href="/mcp#chatgpt">
-							<span>Connect to ChatGPT</span>
-						</a>
-						<button type="button" class="ai-item" data-copy-text={endpoint} data-copy-label="Copy connector URL">
-							<span data-label>Copy connector URL</span>
-						</button>
-					</>
-				)
-			}
-		</div>
-	</details>
+	{
+		menu && (
+			<details class="ai-menu" data-ai-menu>
+				<summary class="page-action">
+					<span>Use with AI</span>
+					<Icon name="down-caret" size="0.9rem" class="ai-caret" />
+				</summary>
+				<div class="ai-panel">
+					{offers.ask && <p class="ai-heading">This page</p>}
+					{
+						offers.ask &&
+							ask.map(({ label, url }) => (
+								<a class="ai-item" href={url} target="_blank" rel="noopener noreferrer">
+									<span>{label}</span>
+									<Icon name="external" size="0.85rem" />
+								</a>
+							))
+					}
+					{
+						mcpName && (
+							<>
+								<p class="ai-heading">All of {mcpName}</p>
+								<p class="ai-why">Connect once, and it answers your questions from this help.</p>
+								{offers.connect && (
+									<a class="ai-item" href={claudeInstallUrl(mcpName, endpoint)} target="_blank" rel="noopener noreferrer">
+										<span>Connect to Claude</span>
+										<Icon name="external" size="0.85rem" />
+									</a>
+								)}
+								{offers.connect && (
+									<a class="ai-item" href="/mcp#chatgpt">
+										<span>Connect to ChatGPT</span>
+									</a>
+								)}
+								<button type="button" class="ai-item" data-copy-text={endpoint} data-copy-label="Copy connector URL">
+									<span data-label>Copy connector URL</span>
+								</button>
+							</>
+						)
+					}
+				</div>
+			</details>
+		)
+	}
+	{
+		offers.signOut && (
+			<form method="post" action={SIGN_OUT_PATH} data-sign-out>
+				<button type="submit" class="page-action">Sign out</button>
+			</form>
+		)
+	}
 </div>
 
 <script>

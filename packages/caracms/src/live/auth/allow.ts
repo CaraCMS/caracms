@@ -4,6 +4,8 @@
  * Two halves, one rule:
  * - **The agency half, `CARACMS_ALLOW`**: comma-separated. Read once at startup
  *   (mode.ts → `LiveSettings.allow`), so nobody can edit the agency out from the editor.
+ * - **A private site's readers, `readers` in the same file**, read the same way: they may
+ *   read the site, never edit it (`reads`). Ignored unless the site is private.
  * - **The client half, `editors` in `content/site-settings.json`**, read from the
  *   in-memory `drafts` copy on every check, so a change takes effect at once, with no
  *   deploy. A missing file is an empty half. A file that doesn't parse, or whose
@@ -64,6 +66,15 @@ export function matchesAllowList(email: string, list: AllowList): boolean {
  * is an empty half plus a reason to log.
  */
 export function editorsFrom(text: string | null): { entries: string[]; problem: string | null } {
+	return listFrom(text, 'editors');
+}
+
+/** Site Settings' `readers` (a private site's second list), by the same rules as `editors`. */
+export function readersFrom(text: string | null): { entries: string[]; problem: string | null } {
+	return listFrom(text, 'readers');
+}
+
+function listFrom(text: string | null, key: 'editors' | 'readers'): { entries: string[]; problem: string | null } {
 	if (text === null) return { entries: [], problem: null };
 	let doc: unknown;
 	try {
@@ -72,15 +83,21 @@ export function editorsFrom(text: string | null): { entries: string[]; problem: 
 		return { entries: [], problem: "it isn't valid JSON" };
 	}
 	if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { entries: [], problem: "it isn't a JSON object" };
-	const editors = (doc as Record<string, unknown>).editors;
-	if (editors === undefined) return { entries: [], problem: null };
-	if (!Array.isArray(editors) || !editors.every((e) => typeof e === 'string')) return { entries: [], problem: '"editors" isn\'t a list of strings' };
-	return { entries: editors as string[], problem: null };
+	const list = (doc as Record<string, unknown>)[key];
+	if (list === undefined) return { entries: [], problem: null };
+	if (!Array.isArray(list) || !list.every((e) => typeof e === 'string')) return { entries: [], problem: `"${key}" isn't a list of strings` };
+	return { entries: list as string[], problem: null };
 }
 
 export interface Whitelist {
-	/** Whether this address may sign in right now. */
+	/** Whether this address may edit right now: CARACMS_ALLOW or Site Settings' `editors`. */
 	allows(email: unknown): boolean;
+	/**
+	 * Whether this address may read a private site right now: an editor, or on Site Settings'
+	 * `readers`. On a site that isn't private the readers list counts for nothing, so this is
+	 * `allows`: a list left behind after a switch to public signs nobody in.
+	 */
+	reads(email: unknown): boolean;
 }
 
 /**
@@ -93,31 +110,48 @@ export function createWhitelist(options: {
 	readSettings: () => string | null;
 	settingsFile: string;
 	log: Log;
+	/** The site is private: the readers list counts. */
+	readersOn?: boolean;
 }): Whitelist {
 	const warned = new Set<string>();
 	const agency = compileAllowList(options.agency, 'CARACMS_ALLOW', options.log, warned);
-	let cached: { text: string | null; list: AllowList } | null = null;
-	const loggedVersions = new Set<string>();
-	const client = (): AllowList => {
-		const text = options.readSettings();
-		if (cached && cached.text === text) return cached.list;
-		const { entries, problem } = editorsFrom(text);
-		if (problem) {
-			const version = createHash('sha256').update(text ?? '').digest('hex');
-			if (!loggedVersions.has(version)) {
-				loggedVersions.add(version);
-				options.log(`${options.settingsFile}: ${problem}, so its editors list is empty; only CARACMS_ALLOW (and the backup account) can sign in.`);
+	const half = (key: 'editors' | 'readers', from: typeof editorsFrom) => {
+		let cached: { text: string | null; list: AllowList } | null = null;
+		const loggedVersions = new Set<string>();
+		return (): AllowList => {
+			const text = options.readSettings();
+			if (cached && cached.text === text) return cached.list;
+			const { entries, problem } = from(text);
+			if (problem) {
+				const version = createHash('sha256').update(text ?? '').digest('hex');
+				if (!loggedVersions.has(version)) {
+					loggedVersions.add(version);
+					options.log(
+						key === 'editors'
+							? `${options.settingsFile}: ${problem}, so its editors list is empty; only CARACMS_ALLOW (and the backup account) can sign in.`
+							: `${options.settingsFile}: ${problem}, so its readers list is empty; only editors can read this site.`,
+					);
+				}
 			}
-		}
-		const list = compileAllowList(entries, `${options.settingsFile} → editors`, options.log, warned);
-		cached = { text, list };
-		return list;
+			const list = compileAllowList(entries, `${options.settingsFile} → ${key}`, options.log, warned);
+			cached = { text, list };
+			return list;
+		};
+	};
+	const client = half('editors', editorsFrom);
+	const readers = half('readers', readersFrom);
+	const allows = (email: unknown) => {
+		const address = normaliseEmail(email);
+		if (!address) return false;
+		return matchesAllowList(address, agency) || matchesAllowList(address, client());
 	};
 	return {
-		allows(email) {
+		allows,
+		reads(email) {
+			if (allows(email)) return true;
+			if (!options.readersOn) return false;
 			const address = normaliseEmail(email);
-			if (!address) return false;
-			return matchesAllowList(address, agency) || matchesAllowList(address, client());
+			return !!address && matchesAllowList(address, readers());
 		},
 	};
 }

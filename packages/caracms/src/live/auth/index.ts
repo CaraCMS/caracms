@@ -52,6 +52,7 @@ export function authFor(site: ResolvedSite, settings: LiveSettings, astroSite?: 
 				siteOrigin: settings.address ?? publicOrigin(astroSite),
 				env: process.env,
 				now: rt.now,
+				privateSite: site.visibility === 'private',
 			}),
 		)
 		.catch((error: unknown) => {

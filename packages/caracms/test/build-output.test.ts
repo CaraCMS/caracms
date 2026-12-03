@@ -116,9 +116,10 @@ describe('the production build: the editor\'s routes, and public pages with no e
 });
 
 describe('the build info beside the server entry, for caracms start (runs-anywhere Decisions 7 and 9)', { skip }, () => {
-	test('dist/server/caracms-build.json: the site\'s address as built and the commit, nothing else', () => {
+	test('dist/server/caracms-build.json: the site\'s address as built, the commit and the visibility, nothing else', () => {
 		const info = JSON.parse(readFileSync(join(dist, 'server', BUILD_INFO_FILE), 'utf8')) as Record<string, unknown>;
-		assert.deepEqual(Object.keys(info).sort(), ['commit', 'site']);
+		assert.deepEqual(Object.keys(info).sort(), ['commit', 'site', 'visibility']);
+		assert.equal(info.visibility, 'public');
 		assert.ok(info.site === null || (typeof info.site === 'string' && /^https?:\/\//.test(info.site)), String(info.site));
 		// Built inside this repo: the commit is `git rev-parse HEAD` unless a host variable was set.
 		assert.ok(typeof info.commit === 'string' && info.commit.length > 0, String(info.commit));

@@ -23,6 +23,10 @@
  *        spent here only**, with GETDEL, and the address checked against the whitelist
  *        again. Answers `{ location }` with the session cookie, or `{ error, reason }`
  *        (`dead-link` 410, `wrong` 401, `limited` 429, `failed`).
+ *   On a private site (`auth.privateSite`) Site Settings' readers may sign in too, to read
+ *   the site: `next` may then be any page on it, a reader with nowhere asked for lands on
+ *   Home, and the form says "Sign in to <site name>". A reader on an editor page gets
+ *   `readerResponse` (403) from the guard.
  *   POST /admin/login/signout        Clears the cookie; 303 to `?signedout=1`, or
  *        `{ ok, location }` to a JSON request.
  *   GET  /admin/login/signed-in?next=
@@ -46,6 +50,7 @@ import {
 	emailView,
 	layout,
 	messageView,
+	readerView,
 	sentView,
 	signedInNarrowView,
 	SIGNED_IN_PATH,
@@ -120,6 +125,8 @@ export async function handleLogin(request: Request, ctx: LoginContext): Promise<
 	const mismatch = () => addressMismatch(request, auth.siteOrigin);
 	const crossOrigin = () => page(403, 'Not allowed', messageView('Not allowed', mismatch() ?? 'Send the form from the sign-in page.'));
 	const wantsJson = (request.headers.get('accept') ?? '').includes('application/json');
+	// A private site's sign-in is for reading the site as much as editing it: it says the site's name, never "the editor".
+	const readSiteName = () => (auth.privateSite ? auth.siteName : null);
 	// Runs-anywhere Decision 8: on a production server (`auth.secure` is production), the IP
 	// comes from `caracms start`'s gate alone; without it, no sign-in at all (acceptance check 17).
 	const ip = clientIp(request, ctx.clientAddress, auth.secure);
@@ -135,8 +142,8 @@ export async function handleLogin(request: Request, ctx: LoginContext): Promise<
 			if (!isRead(method)) return notAllowed('GET, HEAD, POST');
 			const record = await auth.links.peek(query.get('token'));
 			if (!record) return page(410, 'Link expired', deadLinkView());
-			const next = cleanNext(record.next);
-			const who = auth.identify(request.headers.get('cookie'));
+			const next = cleanNext(record.next, auth.privateSite);
+			const who = auth.privateSite ? auth.identifyReader(request.headers.get('cookie')) : auth.identify(request.headers.get('cookie'));
 			if (who.state === 'in' && who.payload.kind === 'link' && who.person.email === record.email) {
 				// Already in as this address: go on, and leave the token unspent.
 				return redirect(next);
@@ -161,9 +168,12 @@ export async function handleLogin(request: Request, ctx: LoginContext): Promise<
 				const record = await auth.links.spend(body.token);
 				const email = normaliseEmail(record?.email);
 				// Spent, and the address still on the whitelist (it may have been removed since).
-				if (!record || !email || !auth.whitelist.allows(email)) return json(410, { error: 'This link has expired or was already used.', reason: 'dead-link' });
-				auth.log(`signed in: ${email}`);
-				return json(200, { location: cleanNext(record.next) }, auth.startSession({ kind: 'link', email }));
+				if (!record || !email || !auth.admits(email)) return json(410, { error: 'This link has expired or was already used.', reason: 'dead-link' });
+				const editor = auth.whitelist.allows(email);
+				auth.log(`signed in${editor ? '' : ' to read'}: ${email}`);
+				// With nowhere asked for, a reader lands on Home: the editor isn't theirs.
+				const next = cleanNext(record.next, auth.privateSite);
+				return json(200, { location: !editor && next === DEFAULT_NEXT ? '/' : next }, auth.startSession({ kind: 'link', email }));
 			}
 			if (body.kind === 'backup') {
 				const { backup } = auth;
@@ -181,7 +191,7 @@ export async function handleLogin(request: Request, ctx: LoginContext): Promise<
 				const passwordOk = safeEqual(body.password, backup.password);
 				if (!(userOk && passwordOk)) return json(401, { error: "That username and password didn't work.", reason: 'wrong' });
 				auth.log(`signed in: the backup account (${backupPerson(backup.user).name})`);
-				return json(200, { location: cleanNext(body.next) }, auth.startSession({ kind: 'backup' }));
+				return json(200, { location: cleanNext(body.next, auth.privateSite) }, auth.startSession({ kind: 'backup' }));
 			}
 			return json(400, { error: 'Unknown kind of sign-in.', reason: 'failed' });
 		}
@@ -208,27 +218,27 @@ export async function handleLogin(request: Request, ctx: LoginContext): Promise<
 		// ──────────────────────────────────────────────────────────────── login
 		const showBackup = query.get('backup') === '1' && auth.backup.enabled;
 		if (isRead(method)) {
-			const next = cleanNext(query.get('next'));
+			const next = cleanNext(query.get('next'), auth.privateSite);
 			const notice = addressNotice(request, auth.siteOrigin);
 			if (showBackup) return page(200, 'Backup account', backupView({ next, notice }), { script: true });
-			return page(200, 'Sign in', emailView({ next, signedOut: query.get('signedout') === '1', backupEnabled: auth.backup.enabled, notice }));
+			return page(200, 'Sign in', emailView({ next, signedOut: query.get('signedout') === '1', backupEnabled: auth.backup.enabled, notice, readSite: readSiteName() }));
 		}
 		if (method !== 'POST') return notAllowed('GET, HEAD, POST');
 		if (!isSameOrigin(request)) return crossOrigin();
-		if (showBackup) return page(200, 'Backup account', backupView({ next: cleanNext(query.get('next')) }), { script: true });
+		if (showBackup) return page(200, 'Backup account', backupView({ next: cleanNext(query.get('next'), auth.privateSite) }), { script: true });
 
 		let form: URLSearchParams;
 		try {
 			form = new URLSearchParams(await readBody(request));
 		} catch {
-			return page(400, 'Sign in', emailView({ next: DEFAULT_NEXT, invalid: 'Enter your email address.', backupEnabled: auth.backup.enabled }));
+			return page(400, 'Sign in', emailView({ next: DEFAULT_NEXT, invalid: 'Enter your email address.', backupEnabled: auth.backup.enabled, readSite: readSiteName() }));
 		}
-		const next = cleanNext(form.get('next'));
+		const next = cleanNext(form.get('next'), auth.privateSite);
 		const typed = (form.get('email') ?? '').trim().slice(0, 320);
 		const email = normaliseEmail(typed);
 		if (!email) {
 			const invalid = typed ? 'Enter a full email address.' : 'Enter your email address.';
-			return page(400, 'Sign in', emailView({ next, value: typed, invalid, backupEnabled: auth.backup.enabled }));
+			return page(400, 'Sign in', emailView({ next, value: typed, invalid, backupEnabled: auth.backup.enabled, readSite: readSiteName() }));
 		}
 
 		// Every address counts against the limits, allowed or not, so the time taken is the same.
@@ -240,13 +250,26 @@ export async function handleLogin(request: Request, ctx: LoginContext): Promise<
 			auth.log(`could not check the rate limits, so no link was sent: ${error instanceof Error ? error.message : String(error)}`);
 		}
 		if (over) auth.log(`link request refused by the rate limit (ip ${ip})`);
-		else if (auth.whitelist.allows(email)) void auth.sendLink(email, next, url.origin);
+		else if (auth.admits(email)) void auth.sendLink(email, next, url.origin);
 		else auth.log(`no link sent: ${email} isn't on the whitelist`);
 		return page(200, 'Check your email', sentView({ email, next, again: form.get('again') === '1', backupEnabled: auth.backup.enabled }));
 	} catch (error) {
 		auth.log(`sign-in page failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
 		return page(500, 'Something went wrong', messageView('Something went wrong', "Couldn't finish that. Try again in a moment."));
 	}
+}
+
+/**
+ * A private site's reader on an editor page (guard.ts → `{ kind: 'reader' }`): 403, saying they
+ * can read the site but not edit it, with Home and Sign out. The sign-in pages' look and headers.
+ */
+export function readerResponse(request: Request, ctx: Pick<LoginContext, 'auth' | 'brand' | 'assets'>, email: string): Response {
+	const url = new URL(request.url);
+	const { html, csp } = layout({ title: 'Read only', brand: ctx.brand, assets: ctx.assets, body: readerView({ email, siteName: ctx.auth.siteName }), home: url.host });
+	return new Response(request.method === 'HEAD' ? null : html, {
+		status: 403,
+		headers: { ...BASE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp },
+	});
 }
 
 /** Local mode has no sign-in (Decision 1): every sign-in page goes to the editor. */

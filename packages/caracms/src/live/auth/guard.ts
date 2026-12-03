@@ -70,6 +70,14 @@ export interface SignedOutBody {
 	signIn: string;
 }
 
+/** A reader's call to the editor's API (403). */
+export interface ReaderBody {
+	error: string;
+	code: 'reader';
+}
+
+export const READER_MESSAGE = 'You can read this site, but not edit it.';
+
 export interface ForbiddenBody {
 	error: string;
 	code: 'cross-origin';
@@ -84,7 +92,12 @@ export const SIGNED_OUT_MESSAGE: Record<SignedOutReason, string> = {
 	removed: "You can no longer sign in to this site, so your latest changes couldn't be kept.",
 };
 
-export type GuardResult = { kind: 'skip' } | { kind: 'pass'; person: Person; setCookie: string | null } | { kind: 'respond'; response: Response };
+export type GuardResult =
+	| { kind: 'skip' }
+	| { kind: 'pass'; person: Person; setCookie: string | null }
+	| { kind: 'respond'; response: Response }
+	/** A private site's reader on an editor page: the caller answers with the can-read-not-edit page (login.ts → `readerResponse`). */
+	| { kind: 'reader'; email: string };
 
 export function guard(request: Request, auth: Auth): GuardResult {
 	const url = new URL(request.url);
@@ -102,6 +115,16 @@ export function guard(request: Request, auth: Auth): GuardResult {
 	const who = auth.identify(request.headers.get('cookie'));
 	if (who.state === 'in') return { kind: 'pass', person: who.person, setCookie: who.renew };
 
+	// A private site's reader: signed in to read, never to edit. Refused here, by the guard,
+	// so no route under /admin or /_caracms/ has to know readers exist.
+	if (auth.privateSite) {
+		const reader = auth.identifyReader(request.headers.get('cookie'));
+		if (reader.state === 'in') {
+			if (api) return { kind: 'respond', response: json(403, { error: READER_MESSAGE, code: 'reader' } satisfies ReaderBody) };
+			return { kind: 'reader', email: reader.person.email };
+		}
+	}
+
 	if (api) {
 		const body: SignedOutBody = { error: SIGNED_OUT_MESSAGE[who.reason], code: 'signed-out', reason: who.reason, signIn: LOGIN_PATH };
 		return { kind: 'respond', response: json(401, body) };
@@ -110,3 +133,4 @@ export function guard(request: Request, auth: Auth): GuardResult {
 	const next = cleanNext(`${raw}${url.search}`);
 	return { kind: 'respond', response: new Response(null, { status: 303, headers: { Location: loginHref({}, next), ...NO_STORE } }) };
 }
+

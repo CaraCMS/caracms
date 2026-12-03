@@ -14,7 +14,7 @@
  * - **The Google tag** is an ID, never a script: `GTM-…` loads Tag Manager, `G-…` loads
  *   gtag.js, anything else nothing. Only in a production build, never in a preview.
  */
-import { DEFAULT_TITLE_SEPARATOR, type TitleFallback } from './config.ts';
+import { DEFAULT_TITLE_SEPARATOR, type TitleFallback, type Visibility } from './config.ts';
 import { parseSettingsBrand, type PageDocument } from './document.ts';
 import { imageUrl, isResizable, type MediaConfig } from './media.ts';
 import { googleTagKind, parseGoogleTag, parseSeo, SHARE_IMAGE, type Seo, type SeoImage } from './seo.ts';
@@ -36,12 +36,16 @@ export interface HeadInput {
 	titleSeparator?: string;
 	/** The config's `titleFallback` (ResolvedSite); `'page-and-brand'` when left out. */
 	titleFallback?: TitleFallback;
+	/** The config's `visibility`: an unlisted or private site's pages say `noindex` and have no canonical link. `'public'` when left out. */
+	visibility?: Visibility;
 }
 
 export interface Head {
 	title: string;
 	description: string | null;
 	canonical: string | null;
+	/** True on an unlisted or private site: the page carries `<meta name="robots" content="noindex">`, for a server without the gate's header. */
+	noindex: boolean;
 	image: { url: string; width?: number; height?: number } | null;
 	twitterCard: 'summary_large_image' | 'summary';
 	googleTag: { kind: 'gtm' | 'gtag'; id: string } | null;
@@ -82,10 +86,12 @@ export function headOf(input: HeadInput): Head {
 	const imageValue = own.image ?? settings.seo.image ?? null;
 	const image = imageValue ? shareImage(imageValue, input.media) : null;
 	const kind = input.tagAllowed ? googleTagKind(settings.googleTag) : null;
+	const hidden = (input.visibility ?? 'public') !== 'public';
 	return {
 		title,
 		description: own.description ?? settings.seo.description ?? null,
-		canonical: input.siteUrl && input.path !== null ? `${input.siteUrl}${cleanPath(input.path)}` : null,
+		canonical: hidden ? null : input.siteUrl && input.path !== null ? `${input.siteUrl}${cleanPath(input.path)}` : null,
+		noindex: hidden,
 		image,
 		twitterCard: image ? 'summary_large_image' : 'summary',
 		googleTag: kind ? { kind, id: settings.googleTag } : null,

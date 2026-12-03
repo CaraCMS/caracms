@@ -29,6 +29,8 @@ import { isCloudRefusal, cloudUnavailable } from '../cloud.ts';
 import { setPerson } from '../locals.ts';
 import { guard, isFormEndpoint, isGuardedPath } from './guard.ts';
 import { authFor } from './index.ts';
+import { readerResponse } from './login.ts';
+import { assets, brandNow } from '../../editor/routes/login/page-context.ts';
 
 const unavailable = (text: string) => new Response(text, { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' } });
 
@@ -51,6 +53,7 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
 	}
 	const result = guard(context.request, auth);
 	if (result.kind === 'respond') return result.response;
+	if (result.kind === 'reader') return readerResponse(context.request, { auth, brand: await brandNow(), assets }, result.email);
 	if (result.kind === 'skip') return next();
 
 	setPerson(context.locals, result.person);

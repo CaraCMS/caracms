@@ -147,7 +147,8 @@ export const SIGNED_IN_PATH = `${LOGIN_PATH}/signed-in`;
  * interpolation, so its hash is fixed. It reads the kind and `next` from the form's
  * `data-signin` / `data-next` and the link token from the page's own URL, never the
  * markup. It POSTs JSON to /admin/login/signin and goes where the answer says, or to
- * the signed-in note when the window is under 1024 wide (M2 Decision 8). A dead link
+ * the signed-in note when the window is under 1024 wide and the editor is where it's going
+ * (M2 Decision 8; a private site's reader goes to the page they asked for). A dead link
  * reloads the confirm page, whose read-only check then shows the dead-link page; the
  * backup form shows the wrong-password or too-many message. A second press is ignored.
  * It also does the narrow note's Copy.
@@ -196,7 +197,7 @@ export const SIGNIN_SCRIPT = `
       const res = await fetch("${SIGNIN_PATH}", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => null);
       if (res.ok && data && typeof data.location === "string" && data.location.charAt(0) === "/" && data.location.charAt(1) !== "/") {
-        const narrow = window.matchMedia("(max-width: 1023px)").matches;
+        const narrow = /^\\/admin(?:[/?#]|$)/.test(data.location) && window.matchMedia("(max-width: 1023px)").matches;
         location.assign(narrow ? "${SIGNED_IN_PATH}?next=" + encodeURIComponent(data.location) : data.location);
         return;
       }
@@ -306,9 +307,9 @@ const FINE = html`<p class="fine">Not you? Close this tab.</p>`;
 const backupLink = (next: string) => html`<p class="si-alt"><a class="linkbtn" href="${loginHref({ backup: '1' }, next)}">Use the backup account</a></p>`;
 
 /** The email form: plain, signed out, or with the malformed-address error. */
-export function emailView(input: { next: string; value?: string; invalid?: string; signedOut?: boolean; backupEnabled: boolean; notice?: string | null }): SafeHtml {
+export function emailView(input: { next: string; value?: string; invalid?: string; signedOut?: boolean; backupEnabled: boolean; notice?: string | null; /** A private site's name: the heading says "Sign in to <name>". */ readSite?: string | null }): SafeHtml {
 	const bad = !!input.invalid;
-	return html`<section class="si-card">${addressNoticeHtml(input.notice)}${input.signedOut ? html`<p class="notice info" role="status">${ic('check', 'i-sm')}You're signed out.</p>` : ''}<h1>Sign in</h1><p class="sub">We'll email you a sign-in link.</p><form method="post" action="${LOGIN_PATH}" novalidate><input type="hidden" name="next" value="${input.next}"><div class="field"><label class="field-label" for="si-email">Email address</label><input class="input" id="si-email" name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" autofocus value="${input.value ?? ''}"${new SafeHtml(bad ? ' aria-invalid="true" aria-describedby="si-err"' : '')}>${
+	return html`<section class="si-card">${addressNoticeHtml(input.notice)}${input.signedOut ? html`<p class="notice info" role="status">${ic('check', 'i-sm')}You're signed out.</p>` : ''}<h1>${input.readSite ? `Sign in to ${input.readSite}` : 'Sign in'}</h1><p class="sub">We'll email you a sign-in link.</p><form method="post" action="${LOGIN_PATH}" novalidate><input type="hidden" name="next" value="${input.next}"><div class="field"><label class="field-label" for="si-email">Email address</label><input class="input" id="si-email" name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" autofocus value="${input.value ?? ''}"${new SafeHtml(bad ? ' aria-invalid="true" aria-describedby="si-err"' : '')}>${
 		bad ? html`<p class="field-err" id="si-err">${ic('warn', 'i-sm')}<span>${input.invalid}</span></p>` : ''
 	}</div><button class="btn accent block" type="submit">Send sign-in link</button></form></section>${input.backupEnabled ? backupLink(input.next) : ''}`;
 }
@@ -364,6 +365,11 @@ export function deadLinkView(): SafeHtml {
 export function signedInNarrowView(input: { brand: Brand; who: string; host: string }): SafeHtml {
 	const address = `${input.host}${DEFAULT_NEXT}`;
 	return html`<div class="nw"><div class="nw-in"><div class="nw-brand"><span class="si-logo">${brandMark(input.brand)}</span>${input.brand.name}</div><p class="ok">${ic('check', 'i-sm')}You're signed in as ${input.who}.</p><h1>Open the editor on a bigger screen</h1><p>The editor needs a window at least 1,024 pixels wide.</p><p>On a laptop or desktop, go to:</p><div class="addr"><span>${address}</span><button type="button" class="btn sm" data-copy="${address}">${ic('copy', 'i-sm')}<span>Copy</span></button></div><form class="fine" method="post" action="${LOGIN_PATH}/signout"><button type="submit" class="linkbtn subtle">Sign out</button></form></div></div>`;
+}
+
+/** A private site's reader on an editor page: they can read the site, not edit it. Home, and Sign out. */
+export function readerView(input: { email: string; siteName: string }): SafeHtml {
+	return html`<section class="si-card"><h1>You can read this site, but not edit it</h1><p class="sub">You're signed in as <strong>${input.email}</strong>, which can read ${input.siteName} but isn't one of its editors.</p><div class="row-acts"><a class="btn accent" href="/">Go to Home</a><form method="post" action="${LOGIN_PATH}/signout"><button type="submit" class="linkbtn">Sign out</button></form></div></section>`;
 }
 
 /** Anything else: a heading, a sentence and the way back. */

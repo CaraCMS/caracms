@@ -24,6 +24,7 @@
     "./serialize": "./src/serialize.ts",
     "./measure": "./src/measure.ts",
     "./files": "./src/files.ts",
+    "./visibility": "./src/visibility.ts",
     "./virtual": {
       "types": "./src/virtual.d.ts"
     },

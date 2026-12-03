@@ -14,6 +14,7 @@ import type { Person } from '../messages.ts';
 import type { RedisClient } from '../redis.ts';
 import { createWhitelist, type Whitelist } from './allow.ts';
 import { deliverLink, type Delivery } from './email.ts';
+import { issueKey, verifyKey } from './keys.ts';
 import { createLinkStore, createRateLimits, type LinkStore, type RateLimits } from './links.ts';
 import {
 	backupConfig,
@@ -38,6 +39,9 @@ export type Identity =
 	| { state: 'in'; person: Person; payload: SessionPayload; /** A renewed Set-Cookie value, when the cookie is over an hour old. */ renew: string | null }
 	| { state: 'out'; reason: SignedOutReason };
 
+/** Who a private site's gate is looking at: an editor (who may also read) or a reader (who may only read). */
+export type ReaderIdentity = { state: 'in'; role: 'editor' | 'reader'; person: Person; payload: SessionPayload; renew: string | null } | { state: 'out'; reason: SignedOutReason };
+
 export interface AuthOptions {
 	secret: string;
 	/** CARACMS_ALLOW's entries (mode.ts → LiveSettings.allow). */
@@ -59,6 +63,8 @@ export interface AuthOptions {
 	env: Record<string, string | undefined>;
 	now?: () => number;
 	log?: (line: string) => void;
+	/** The site is private: Site Settings' readers may sign in to read it (never to edit). */
+	privateSite?: boolean;
 	/** Tests: replace the delivery (email or log). */
 	deliver?: typeof deliverLink;
 }
@@ -76,7 +82,22 @@ export interface Auth {
 	readonly siteName: string;
 	readonly now: () => number;
 	readonly log: (line: string) => void;
+	/** The site is private (the config's `visibility`). */
+	readonly privateSite: boolean;
+	/**
+	 * **An editor**, from the session cookie: the address must be on CARACMS_ALLOW or
+	 * `editors` (or be the backup account). A reader is `out` here: every place that asks
+	 * "is this person signed in" for the editor asks this.
+	 */
 	identify(cookieHeader: string | null): Identity;
+	/** Anyone who may read a private site: an editor, or (on a private site) an address on `readers`. */
+	identifyReader(cookieHeader: string | null): ReaderIdentity;
+	/** May this address ask for a sign-in link: an editor, or a reader on a private site. */
+	admits(email: string): boolean;
+	/** A new reader key for this address (keys.ts). Throws when the site's address isn't known. */
+	issueKey(email: string): string;
+	/** The person a reader key passes, checked against the lists now; null when it's no pass. */
+	checkKey(key: string | null): { role: 'editor' | 'reader'; person: Person } | null;
 	/** The Set-Cookie value for a new session. */
 	startSession(identity: { kind: 'link'; email: string } | { kind: 'backup' }): string;
 	clearCookie(): string;
@@ -90,12 +111,31 @@ export function createAuth(options: AuthOptions): Auth {
 	const now = options.now ?? Date.now;
 	const log = options.log ?? ((line: string) => console.log(`[caracms] sign-in: ${line}`));
 	const backup = backupConfig(options.backup, options.secret, log);
-	const whitelist = createWhitelist({ agency: options.agency, readSettings: options.readSettings, settingsFile: SITE_SETTINGS_FILE, log });
+	const privateSite = options.privateSite ?? false;
+	const whitelist = createWhitelist({ agency: options.agency, readSettings: options.readSettings, settingsFile: SITE_SETTINGS_FILE, log, readersOn: privateSite });
 	const links = createLinkStore(options.redis);
 	const limits = createRateLimits(options.redis);
 	const cookieName = sessionCookieName(options.secure);
 	const sending = new Set<Promise<unknown>>();
 	const cookieFor = (payload: SessionPayload) => sessionCookie(signSession(payload, options.secret), { secure: options.secure });
+	const renewOf = (payload: SessionPayload) => (now() - payload.renewed > SESSION_RENEW_MS ? cookieFor({ ...payload, renewed: now(), expires: now() + SESSION_MAX_AGE_S * 1000 }) : null);
+
+	/** The cookie's person, with `onList` deciding whether a link session's address still counts. */
+	const fromCookie = (cookieHeader: string | null, onList: (email: string) => boolean): Identity => {
+		const payload = verifySession(readCookie(cookieHeader, cookieName), options.secret, now());
+		if (!payload) return { state: 'out', reason: 'signed-out' };
+		let person: Person;
+		if (payload.kind === 'link') {
+			if (!onList(payload.email)) return { state: 'out', reason: 'removed' };
+			person = { email: payload.email };
+		} else {
+			// Same username AND the same password as at sign-in, and the account still on.
+			const ok = backup.enabled && safeEqual(payload.user, backup.user) && safeEqual(payload.fingerprint, backup.fingerprint);
+			if (!ok) return { state: 'out', reason: 'signed-out' };
+			person = backupPerson(backup.user);
+		}
+		return { state: 'in', person, payload, renew: renewOf(payload) };
+	};
 
 	return {
 		secure: options.secure,
@@ -111,21 +151,26 @@ export function createAuth(options: AuthOptions): Auth {
 		now,
 		log,
 		sending,
-		identify(cookieHeader) {
-			const payload = verifySession(readCookie(cookieHeader, cookieName), options.secret, now());
-			if (!payload) return { state: 'out', reason: 'signed-out' };
-			let person: Person;
-			if (payload.kind === 'link') {
-				if (!whitelist.allows(payload.email)) return { state: 'out', reason: 'removed' };
-				person = { email: payload.email };
-			} else {
-				// Same username AND the same password as at sign-in, and the account still on.
-				const ok = backup.enabled && safeEqual(payload.user, backup.user) && safeEqual(payload.fingerprint, backup.fingerprint);
-				if (!ok) return { state: 'out', reason: 'signed-out' };
-				person = backupPerson(backup.user);
-			}
-			const renew = now() - payload.renewed > SESSION_RENEW_MS ? cookieFor({ ...payload, renewed: now(), expires: now() + SESSION_MAX_AGE_S * 1000 }) : null;
-			return { state: 'in', person, payload, renew };
+		privateSite,
+		identify: (cookieHeader) => fromCookie(cookieHeader, (email) => whitelist.allows(email)),
+		identifyReader(cookieHeader) {
+			const who = fromCookie(cookieHeader, (email) => whitelist.reads(email));
+			if (who.state !== 'in') return who;
+			const role = who.payload.kind === 'backup' || whitelist.allows(who.person.email) ? 'editor' : 'reader';
+			return { ...who, role };
+		},
+		admits: (email) => whitelist.reads(email),
+		issueKey(email) {
+			if (!options.siteOrigin) throw new Error("the site's public address isn't known (set SITE_URL)");
+			const key = issueKey({ email, site: options.siteOrigin, secret: options.secret, now: now() });
+			log(`reader key handed out: ${email}`);
+			return key;
+		},
+		checkKey(key) {
+			if (!key) return null;
+			const email = verifyKey(key, { site: options.siteOrigin, secret: options.secret, now: now() });
+			if (!email || !whitelist.reads(email)) return null;
+			return { role: whitelist.allows(email) ? 'editor' : 'reader', person: { email } };
 		},
 		startSession(identity) {
 			if (identity.kind === 'link') return cookieFor(freshPayload({ kind: 'link', email: identity.email }, now()));

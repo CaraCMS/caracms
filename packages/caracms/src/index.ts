@@ -54,7 +54,7 @@ import { existsSync, readFileSync, watch, writeFileSync, type FSWatcher } from '
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveSite, SITE_SETTINGS_FILE, type ResolvedSite, type SiteConfig } from './config.ts';
+import { resolveSite, SITE_SETTINGS_FILE, type ResolvedSite, type SiteConfig, type Visibility } from './config.ts';
 import { lockupCss } from './lockup-css.ts';
 import { shareBuildReads } from './read.ts';
 import { writeSchemaFiles } from './cli/schemas.ts';
@@ -66,7 +66,7 @@ import { GUARD_MIDDLEWARE, LOGIN_ROUTES } from './live/auth/routes.ts';
 import { HOST_COMMIT_VARIABLES } from './live/mode.ts';
 
 
-export type { SiteConfig, ResolvedSite } from './config.ts';
+export type { SiteConfig, ResolvedSite, Visibility } from './config.ts';
 
 const VIRTUAL = {
 	config: 'virtual:caracms/config',
@@ -418,12 +418,16 @@ async function loadSiteEnv(mode: string, root: string): Promise<Record<string, s
  * entry (`dist/server/caracms-build.json`) for `caracms start`'s gate, which can't import
  * the site: `{ "site": "https://example.com" | null, "commit": "<sha>" | null }`. `site` is
  * Astro's `site` as built (the config's, else SITE_URL's: `siteAddress`); `commit` is
- * `buildCommit()`'s.
+ * `buildCommit()`'s; `visibility` the config's.
  */
 export const BUILD_INFO_FILE = 'caracms-build.json';
+/** The app's answer to a private site's gate (live/access/entry.ts), beside the server's entry; bin/gate.mjs reads the same name. */
+export const ACCESS_ENTRY_FILE = 'caracms-access.mjs';
 export interface BuildInfo {
 	site: string | null;
 	commit: string | null;
+	/** Who can read the site (the config's `visibility`): the gate decides unlisted and private from it. */
+	visibility: Visibility;
 }
 
 export default function caracms(config: SiteConfig): AstroIntegration {
@@ -463,8 +467,8 @@ export default function caracms(config: SiteConfig): AstroIntegration {
 					for (const route of [...EDITOR_ROUTES, ...PUBLIC_ROUTES]) {
 						injectRoute({ pattern: route.pattern, entrypoint: new URL(`./${route.entrypoint}`, import.meta.url), prerender: false });
 					}
-					// M6 Decision 12: the sitemap, only with an address to put in it.
-					if (address.url) injectRoute({ pattern: SITEMAP_ROUTE.pattern, entrypoint: new URL(`./${SITEMAP_ROUTE.entrypoint}`, import.meta.url), prerender: true });
+					// M6 Decision 12: the sitemap, only with an address to put in it, and never on a site kept out of search.
+					if (address.url && site.visibility === 'public') injectRoute({ pattern: SITEMAP_ROUTE.pattern, entrypoint: new URL(`./${SITEMAP_ROUTE.entrypoint}`, import.meta.url), prerender: true });
 					// M4 Phase 3: the sign-in pages (live/auth/routes.ts).
 					for (const route of LOGIN_ROUTES) injectRoute({ pattern: route.pattern, entrypoint: new URL(`./${route.entrypoint}`, import.meta.url), prerender: false });
 					// caracms-cloud M3 Decision 20: a cloud site's settings, awaited before anything renders. First of all.
@@ -505,7 +509,7 @@ export default function caracms(config: SiteConfig): AstroIntegration {
 					else logger.warn("the site's public address isn't known (set SITE_URL, at build and at run time): behind a proxy, sign-in and the editor's saves will be refused as cross-origin.");
 				}
 				const commit = dev ? null : buildCommit(site.root);
-				if (command === 'build') buildInfo = { site: address.url, commit };
+				if (command === 'build') buildInfo = { site: address.url, commit, visibility: site.visibility };
 
 				updateConfig({
 					...(!astroConfig.site && address.url ? { site: address.url } : {}),
@@ -547,6 +551,15 @@ export default function caracms(config: SiteConfig): AstroIntegration {
 								load(id) {
 									if (!id.startsWith('\0virtual:caracms/')) return undefined;
 									return modules[id.slice(1)];
+								},
+							},
+							{
+								// A private site's gate asks the app who may read it, before the first request: see
+								// live/access/entry.ts. Emitted by name so `caracms start` (bin/gate.mjs → ACCESS_ENTRY_FILE) finds it.
+								name: 'caracms:access-entry',
+								buildStart(this: { environment?: { name: string }; emitFile: (file: { type: 'chunk'; id: string; fileName: string }) => string }) {
+									if (dev || this.environment?.name !== 'ssr') return;
+									this.emitFile({ type: 'chunk', id: fileURLToPath(new URL('./live/access/entry.ts', import.meta.url)), fileName: ACCESS_ENTRY_FILE });
 								},
 							},
 						],

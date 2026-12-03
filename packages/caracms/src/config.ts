@@ -229,6 +229,10 @@ export interface Brand extends BrandConfig {
 
 export { DEFAULT_SHARED_FOLDER, RESERVED_COLLECTIONS, SETTINGS_KEYS, SETTINGS_PATH, SITE_SETTINGS_FILE } from './reserved.ts';
 
+/** Who can read a site: see `SiteConfig.visibility`. */
+export type Visibility = 'public' | 'unlisted' | 'private';
+export const VISIBILITIES: readonly Visibility[] = ['public', 'unlisted', 'private'];
+
 export interface SiteConfig {
 	collections: Record<string, CollectionConfig>;
 	blocks: Record<string, BlockConfig>;
@@ -296,6 +300,15 @@ export interface SiteConfig {
 	 * `caracms init --cloud` or `--standalone` writes it.
 	 */
 	services?: Services | typeof OLD_STANDALONE;
+	/**
+	 * Who can read the site (site visibility). `'public'` (the default): anyone, indexed on the
+	 * site's own address. `'unlisted'`: anyone with the address, kept out of search (a closed
+	 * robots.txt that lets in the fetchers acting for a person's question, `noindex`, no
+	 * sitemap or canonical links). `'private'`: only people on Site Settings' editors or
+	 * readers lists, signed in, or a program with a reader's key; checked by `caracms start`'s
+	 * gate, so served any other way the site is open.
+	 */
+	visibility?: Visibility;
 	/**
 	 * Vivid, the on-site feedback widget (vivid.ts): `true` puts `data-vivid-field` and
 	 * `data-vivid-edit` on every field the package's components draw on a public page, so a
@@ -432,6 +445,8 @@ export interface ResolvedSite {
 	titleFallback: TitleFallback;
 	/** Where the site's services come from (caracms-cloud M5 Decision 1); null when the config doesn't say. */
 	services: Services | null;
+	/** Who can read the site; `'public'` when the config doesn't say. */
+	visibility: Visibility;
 	/** Whether public pages carry Vivid's attributes (vivid.ts); `false` when the config doesn't say. */
 	vivid: boolean;
 	/**
@@ -717,10 +732,16 @@ export function resolveSite(config: SiteConfig, root: string): ResolvedSite {
 		fail(`services must be 'cloud' (CaraCMS Cloud) or 'standalone' (the site's own GitHub access, bucket, imgproxy and so on) (got ${JSON.stringify(config.services)}).`);
 	}
 
+	// Who can read the site: a setup decision in the site's code, never an editor's switch.
+	const visibility = config.visibility ?? 'public';
+	if (!VISIBILITIES.includes(visibility)) {
+		fail(`visibility must be 'public' (anyone, and search engines), 'unlisted' (anyone with the address, kept out of search) or 'private' (signed-in readers and editors only) (got ${JSON.stringify(config.visibility)}).`);
+	}
+
 	// Vivid (vivid.ts): the feedback widget's attributes on public pages.
 	const vivid = config.vivid ?? false;
 	if (typeof vivid !== 'boolean') fail(`vivid must be true (public pages carry Vivid's data-vivid-field and data-vivid-edit) or false (got ${JSON.stringify(config.vivid)}).`);
-	return { root, collections, blocks, textStyles, page: abs(config.page), brand, sharedFolder, phoneLinesWidth, repoPath: repoPath!, timeZone, forms, titleSeparator, titleFallback, services, vivid };
+	return { root, collections, blocks, textStyles, page: abs(config.page), brand, sharedFolder, phoneLinesWidth, repoPath: repoPath!, timeZone, forms, titleSeparator, titleFallback, services, visibility, vivid };
 }
 
 /** A state's key: a word the preview's `&state=<block>:<key>` and a block's `cms.state` carry. */

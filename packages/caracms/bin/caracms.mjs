@@ -27,7 +27,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createGate, describeClientIpSource, markProcessGated, parsePrelaunch, parseSiteUrl, publicAddress, readBuildInfo, readClientIpSource, readRedirects } from './gate.mjs';
+import { ACCESS_ENTRY_FILE, createGate, describeClientIpSource, markProcessGated, parsePrelaunch, parseSiteUrl, publicAddress, readBuildInfo, readClientIpSource, readRedirects } from './gate.mjs';
 
 const USAGE = `Usage: caracms <command>, from the site's root
 
@@ -108,7 +108,23 @@ async function start() {
 	if (typeof built.handler !== 'function') fatal(`${entry} exports no handler. Is the site built with @astrojs/node?`);
 	if (built.options && built.options.mode !== 'standalone') fatal(`the site's Node adapter must be in standalone mode, not "${built.options.mode}".`);
 
-	const publicSite = publicAddress(process.env, readBuildInfo(root));
+	const buildInfo = readBuildInfo(root);
+	const publicSite = publicAddress(process.env, buildInfo);
+	const visibility = buildInfo?.visibility ?? 'public';
+	// A private site's gate asks the app who may read it. Imported now, before the first
+	// request: a built Astro server loads its middleware lazily, so nothing registered there
+	// would exist yet. Not found or failing to load, every checked path answers 503: closed.
+	let access = null;
+	if (visibility === 'private') {
+		const accessEntry = join(root, 'dist/server', ACCESS_ENTRY_FILE);
+		try {
+			const loaded = await import(pathToFileURL(accessEntry).href);
+			if (typeof loaded.access === 'function') access = loaded.access;
+			else console.error(`caracms start: ${accessEntry} exports no access check, so this private site answers 503. Rebuild it with this version of caracms.`);
+		} catch (error) {
+			console.error(`caracms start: this private site's sign-in check couldn't be loaded from ${accessEntry}, so it answers 503:`, error);
+		}
+	}
 	const siteUrl = publicSite?.value;
 	const prelaunch = process.env.CARACMS_PRELAUNCH;
 	const gate = createGate({
@@ -119,6 +135,8 @@ async function start() {
 		brandName: readBrandName(root),
 		clientDir: clientDirOf(built.options, root),
 		redirects: readRedirects(root),
+		visibility,
+		access,
 	});
 
 	const server = createServer(gate);
@@ -131,8 +149,10 @@ async function start() {
 			? `indexable on ${site.host} only (${publicSite.from})`
 			: `never indexable (${!publicSite ? 'no address: SITE_URL is unset' : !site ? `${publicSite.from} isn't an http(s) address` : `the address, from ${publicSite.from}, is localhost, a host's own address or a bare IP`})`;
 		const password = parsePrelaunch(prelaunch) ? 'on (CARACMS_PRELAUNCH)' : 'off';
+		const shownVisibility =
+			visibility === 'private' ? `private: signed-in readers and editors only${access ? '' : " (the sign-in check didn't load: every page answers 503)"}` : visibility === 'unlisted' ? 'unlisted: open to anyone with the address, kept out of search' : 'public';
 		console.log(
-			`caracms start: listening on http://${shown}\n  client IP: ${describeClientIpSource(ipSource)}\n  indexing: ${indexing}\n  pre-launch password: ${password}`,
+			`caracms start: listening on http://${shown}\n  client IP: ${describeClientIpSource(ipSource)}\n  indexing: ${visibility === 'public' ? indexing : 'never indexable (the site is ' + visibility + ')'}\n  visibility: ${shownVisibility}\n  pre-launch password: ${password}`,
 		);
 	});
 

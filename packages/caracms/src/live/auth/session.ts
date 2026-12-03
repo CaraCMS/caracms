@@ -136,13 +136,15 @@ export function backupPerson(user: string): Person {
 // ── `next` ────────────────────────────────────────────────────────────────────
 
 /**
- * **`next` must be a same-origin path under `/admin`**, else `/admin`. Refused:
+ * **`next` must be a same-origin path under `/admin`**, else `/admin`. On a private site
+ * (`anywhere`) it may be any path on the site, so a reader comes back to the page they asked
+ * for. Refused either way:
  * protocol-relative (`//evil.test`, `/\evil.test`), absolute URLs (`https://evil.test/admin`),
  * paths outside `/admin` (`/x`), backslashes and control characters anywhere,
  * percent-encoded slashes or backslashes (`%2f`, `%5c`), dot segments that leave
  * `/admin` once resolved, and the sign-in pages themselves.
  */
-export function cleanNext(value: unknown): string {
+export function cleanNext(value: unknown, anywhere = false): string {
 	if (typeof value !== 'string') return DEFAULT_NEXT;
 	const raw = value.trim();
 	if (!raw || raw.length > 2048) return DEFAULT_NEXT;
@@ -158,8 +160,8 @@ export function cleanNext(value: unknown): string {
 	}
 	if (url.origin !== base) return DEFAULT_NEXT;
 	const { pathname } = url;
-	if (pathname !== '/admin' && !pathname.startsWith('/admin/')) return DEFAULT_NEXT;
-	if (pathname === LOGIN_PATH || pathname.startsWith(`${LOGIN_PATH}/`)) return DEFAULT_NEXT;
+	if (!anywhere && pathname !== '/admin' && !pathname.startsWith('/admin/')) return DEFAULT_NEXT;
+	if (pathname.toLowerCase() === LOGIN_PATH || pathname.toLowerCase().startsWith(`${LOGIN_PATH}/`)) return DEFAULT_NEXT;
 	return `${pathname}${url.search}${url.hash}`;
 }
 

@@ -48,11 +48,13 @@ const head = headOf({
 	listPage,
 	titleSeparator: site.titleSeparator,
 	titleFallback: site.titleFallback,
+	visibility: site.visibility,
 });
 ---
 
 <title>{head.title}</title>
 {head.description && <meta name="description" content={head.description} />}
+{head.noindex && <meta name="robots" content="noindex" />}
 {head.canonical && <link rel="canonical" href={head.canonical} />}
 <meta property="og:title" content={head.title} />
 {head.description && <meta property="og:description" content={head.description} />}

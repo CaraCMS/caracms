@@ -11,6 +11,11 @@
 //   1. `/robots.txt` is answered here, before the password.
 //   2. The pre-launch password (`CARACMS_PRELAUNCH`), except for the editor and its
 //      API, `/_astro/…` and `/health`.
+//   2b. A private site (the config's `visibility`): every path but the exempt ones (the
+//      editor and its API, whose guard answers for itself, `/_astro/…`, `/health`) is
+//      checked by asking the app (`access`, from `dist/server/caracms-access.mjs`). No pass:
+//      sign-in for a browser, 401 for anything else; the app unavailable: 503. A pass sets
+//      `x-caracms-reader`, renews the cookie when due, and keeps shared caches out.
 //   3. `X-Robots-Tag` on the way out, kept whatever the adapter writes.
 //   4. A page beside a folder of the same name (`services/advisory.html` and
 //      `services/advisory/`) is asked for by its file: the adapter would look in the
@@ -112,6 +117,35 @@ export function isPasswordExempt(views) {
 
 const isRobotsTxt = (views) => views.full === '/robots.txt';
 
+/** Who can read a site (the config's `visibility`, from the build info). */
+export const VISIBILITIES = ['public', 'unlisted', 'private'];
+
+/**
+ * An unlisted site's robots.txt on its own address: closed to everyone but the fetchers that
+ * read a page because a person asked their assistant about it, so Ask Claude and Ask ChatGPT
+ * still work while search engines and AI trainers stay out.
+ */
+export const ROBOTS_UNLISTED = 'User-agent: *\nDisallow: /\n\nUser-agent: Claude-User\nAllow: /\n\nUser-agent: ChatGPT-User\nAllow: /\n';
+
+/** The header the gate owns on a private site: who it let in (src/visibility.ts → `READER_HEADER`, `readerHeaderValue`). */
+export const READER_HEADER = 'x-caracms-reader';
+
+/** The key in a ChatGPT connector's address, `/mcp/<key>` (src/live/auth/keys.ts → the key's shape), or null. */
+export function keyInAddress(views) {
+	if (views.app === null || views.full === null || views.app !== views.full) return null;
+	const match = /^\/mcp\/(crk1_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/?$/.exec(views.full);
+	return match ? match[1] : null;
+}
+
+/** A browser asking for a page: sent to sign-in rather than given a 401. */
+const wantsPage = (req) => (req.method === 'GET' || req.method === 'HEAD') && /\btext\/html\b/i.test(String(req.headers.accept ?? ''));
+
+/** One plain sentence: never the cloud's message or its install link (a signed-out stranger reads it). */
+export const PRIVATE_UNAVAILABLE = "This site is private, and its sign-in isn't working right now. Try again in a few minutes.\n";
+
+/** How long the gate waits for the app's answer before it says 503. A cold start's first answer builds sign-in. */
+export const ACCESS_TIMEOUT_MS = 30_000;
+
 // ── Settings, read once at start ────────────────────────────────────────────────
 
 /** Strips what can't go in a quoted header value: quotes, backslashes, controls, non-ASCII. */
@@ -139,15 +173,19 @@ export function parsePrelaunch(raw) {
 /**
  * The file the build writes beside the server's entry (`BUILD_INFO_FILE` in the package's
  * src/index, runs-anywhere Decisions 7 and 9): `{ "site": "https://…" | null, "commit": … }`,
- * `site` being Astro's `site` as built. Read by path, since this file imports only built-ins.
+ * `site` being Astro's `site` as built, `visibility` the config's (public when missing). Read by
+ * path, since this file imports only built-ins.
  */
 export const BUILD_INFO_FILE = 'caracms-build.json';
+
+/** The app's answer to a private site's gate, emitted beside the server's entry (src/live/access/entry.ts; index.ts → `ACCESS_ENTRY_FILE`). */
+export const ACCESS_ENTRY_FILE = 'caracms-access.mjs';
 
 /**
  * `dist/server/caracms-build.json` under `root`, or null when it's missing, unreadable or
  * not an object (a site built before the file existed): the address chain then starts at
  * `SITE_URL`.
- * @returns {{ site: string | null, commit: string | null } | null}
+ * @returns {{ site: string | null, commit: string | null, visibility: 'public' | 'unlisted' | 'private' } | null}
  */
 export function readBuildInfo(root) {
 	let info;
@@ -158,7 +196,8 @@ export function readBuildInfo(root) {
 	}
 	if (!info || typeof info !== 'object' || Array.isArray(info)) return null;
 	const text = (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
-	return { site: text(info.site), commit: text(info.commit) };
+	const visibility = VISIBILITIES.includes(info.visibility) ? info.visibility : 'public';
+	return { site: text(info.site), commit: text(info.commit), visibility };
 }
 
 /**
@@ -487,12 +526,18 @@ export function resolveClientIp(req, source) {
 
 /** Puts the IP on the request as the only `x-caracms-client-ip`, in `headers` and `rawHeaders` alike. */
 function setClientIp(req, ip) {
-	req.headers[CLIENT_IP_HEADER] = ip;
+	setOwnHeader(req, CLIENT_IP_HEADER, ip);
+}
+
+/** Makes `value` the request's only copy of a header the gate owns (null: none at all), in `headers` and `rawHeaders` alike. */
+function setOwnHeader(req, name, value) {
+	if (value === null) delete req.headers[name];
+	else req.headers[name] = value;
 	const raw = req.rawHeaders;
 	if (Array.isArray(raw)) {
 		const kept = [];
-		for (let i = 0; i < raw.length; i += 2) if (String(raw[i]).toLowerCase() !== CLIENT_IP_HEADER) kept.push(raw[i], raw[i + 1]);
-		kept.push(CLIENT_IP_HEADER, ip);
+		for (let i = 0; i < raw.length; i += 2) if (String(raw[i]).toLowerCase() !== name) kept.push(raw[i], raw[i + 1]);
+		if (value !== null) kept.push(name, value);
 		raw.splice(0, raw.length, ...kept);
 	}
 }
@@ -503,9 +548,16 @@ const sha256 = (buf) => createHash('sha256').update(buf).digest();
  * The gate, as `(req, res) => void` around the adapter's `handler`.
  * @param {{ handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => unknown,
  *   clientIpSource: string, siteUrl?: string, prelaunch?: string, brandName?: string,
- *   clientDir?: string, redirects?: { from: string, to: string }[], log?: (line: string) => void }} options
+ *   clientDir?: string, redirects?: { from: string, to: string }[], log?: (line: string) => void,
+ *   visibility?: 'public' | 'unlisted' | 'private',
+ *   access?: ((question: { cookie: string | null, authorization: string | null, key: string | null, keysOn: boolean }) => Promise<
+ *     { kind: 'none' } | { kind: 'unavailable' } | { kind: 'pass', reader: string, setCookie: string | null }>) | null,
+ *   accessTimeoutMs?: number }} options
+ *   `access` is the app's answer (src/live/access/entry.ts), null when it couldn't be loaded: a
+ *   private site then answers 503 on every checked path.
  */
-export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandName, clientDir, redirects = [], log = (line) => console.error(line) }) {
+export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandName, clientDir, redirects = [], log = (line) => console.error(line), visibility = 'public', access = null, accessTimeoutMs = ACCESS_TIMEOUT_MS }) {
+	if (!VISIBILITIES.includes(visibility)) throw new Error(`createGate: visibility must be one of ${VISIBILITIES.join(', ')}.`);
 	if (!CLIENT_IP_SOURCES.includes(clientIpSource)) throw new Error(`createGate: clientIpSource must be one of ${CLIENT_IP_SOURCES.join(', ')}.`);
 	let warnedMissing = false;
 	const site = parseSiteUrl(siteUrl);
@@ -515,11 +567,13 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 	const robotsIndexable = site ? `User-agent: *\nDisallow: /admin\nDisallow: /_caracms/\nSitemap: ${site.origin}/sitemap.xml\n` : '';
 	const robotsClosed = 'User-agent: *\nDisallow: /\n';
 
-	const isIndexableHost = (req) => {
-		if (!site || !site.indexable) return false;
+	const isOwnHost = (req) => {
+		if (!site) return false;
 		const host = req.headers.host;
 		return typeof host === 'string' && host.toLowerCase() === site.host;
 	};
+	// Only a public site is ever indexable; an unlisted or private one says noindex on every host.
+	const isIndexableHost = (req) => visibility === 'public' && !!site && site.indexable && isOwnHost(req);
 
 	const hasPassword = (req) => {
 		const header = req.headers.authorization;
@@ -540,6 +594,9 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 			log(`caracms start: a request came without ${headerName(clientIpSource)}, so its socket's address was used. If every request says so, CARACMS_CLIENT_IP_HEADER doesn't match the proxy in front. (Said once.)`);
 		}
 
+		// Who the gate let in is the gate's to say: any copy the request brought goes, on every site.
+		setOwnHeader(req, READER_HEADER, null);
+
 		const views = pathViews(req.url);
 		const indexable = isIndexableHost(req);
 
@@ -552,7 +609,7 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 				res.end();
 				return;
 			}
-			const body = indexable ? robotsIndexable : robotsClosed;
+			const body = indexable ? robotsIndexable : visibility === 'unlisted' && isOwnHost(req) ? ROBOTS_UNLISTED : robotsClosed;
 			res.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(body) });
 			res.end(req.method === 'HEAD' ? undefined : body);
 			return;
@@ -574,6 +631,16 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 			return;
 		}
 
+		// 2b. A private site: only signed-in readers and editors, or a reader's key.
+		if (visibility === 'private' && !isPasswordExempt(views)) {
+			checkPrivate(req, res, views, guarded);
+			return;
+		}
+
+		serve(req, res, views, guarded, indexable);
+	};
+
+	const serve = (req, res, views, guarded, indexable) => {
 		// 3. The header, kept on whatever the adapter writes.
 		const robots = guarded ? NOINDEX_NOFOLLOW : indexable ? null : NOINDEX;
 		if (robots) holdHeader(res, ROBOTS_HEADER, robots);
@@ -603,8 +670,111 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 			fail(res, err);
 		}
 	};
+	const plain = (res, status, body, headers = {}) => {
+		res.writeHead(status, {
+			[ROBOTS_HEADER]: NOINDEX,
+			'Content-Type': 'text/plain; charset=utf-8',
+			'Content-Length': Buffer.byteLength(body),
+			'Cache-Control': 'no-store',
+			...headers,
+		});
+		res.end(body);
+	};
+
+	const checkPrivate = (req, res, views, guarded) => {
+		const key = keyInAddress(views);
+		// The key in the address does what /mcp does and nothing else: a browser opening it gets no page and no key.
+		if (key !== null && req.method !== 'POST') {
+			plain(res, 405, '', { Allow: 'POST' });
+			return;
+		}
+		const keysOn = !password;
+		const question = {
+			cookie: typeof req.headers.cookie === 'string' ? req.headers.cookie : null,
+			authorization: keysOn && typeof req.headers.authorization === 'string' ? req.headers.authorization : null,
+			key: keysOn ? key : null,
+			keysOn,
+		};
+		let timer;
+		const timeout = new Promise((resolve) => {
+			timer = setTimeout(() => resolve({ kind: 'unavailable' }), accessTimeoutMs);
+			timer.unref?.();
+		});
+		const asked = access ? Promise.resolve().then(() => access(question)) : Promise.resolve({ kind: 'unavailable' });
+		Promise.race([asked, timeout])
+			.catch((err) => {
+				log(`caracms start: the private site's sign-in check failed: ${err instanceof Error ? err.message : String(err)}`);
+				return { kind: 'unavailable' };
+			})
+			.then((answer) => {
+				clearTimeout(timer);
+				if (res.headersSent || res.destroyed) return;
+				if (!answer || answer.kind === 'unavailable') {
+					plain(res, 503, req.method === 'HEAD' ? '' : PRIVATE_UNAVAILABLE);
+					return;
+				}
+				if (answer.kind !== 'pass' || typeof answer.reader !== 'string') {
+					if (key === null && wantsPage(req)) {
+						// Back to the address it asked for once signed in (the app checks `next`: src/live/auth/session.ts → cleanNext).
+						const next = rawPathOf(req.url) === null ? '/' : req.url;
+						res.writeHead(303, { Location: `/admin/login?next=${encodeURIComponent(next)}`, [ROBOTS_HEADER]: NOINDEX, 'Cache-Control': 'no-store', 'Content-Length': 0 });
+						res.end();
+					} else plain(res, 401, '');
+					return;
+				}
+				setOwnHeader(req, READER_HEADER, answer.reader);
+				// The key leaves the address before anything else sees it: the app, its routes and their logs get /mcp.
+				if (key !== null) {
+					const query = req.url.indexOf('?');
+					req.url = '/mcp' + (query === -1 ? '' : req.url.slice(query));
+				}
+				keepPrivate(res, typeof answer.setCookie === 'string' ? answer.setCookie : null);
+				serve(req, res, pathViews(req.url), guarded, false);
+			});
+	};
+
 	return gate;
 }
+
+/**
+ * A private site's responses are for one person: whatever the handler says, a shared cache
+ * never keeps one (`private`, revalidated each time, unless the handler already said
+ * `private` or `no-store`: the files route's own private rule, the `/mcp` page's no-store).
+ * `setCookie` (a renewed session) is added to whatever cookies the handler sets.
+ */
+function keepPrivate(res, setCookie) {
+	const writeHead = res.writeHead;
+	res.writeHead = function (status, ...rest) {
+		if (!res.headersSent) {
+			// Fold a headers argument into the response first, so it can be read and adjusted.
+			const i = rest.findIndex((a) => a !== undefined && typeof a !== 'string');
+			if (i !== -1) {
+				const headers = rest[i];
+				rest.splice(i, 1);
+				const pairs = !Array.isArray(headers)
+					? Object.entries(headers ?? {})
+					: headers.length > 0 && Array.isArray(headers[0])
+						? headers
+						: headers.flatMap((v, j) => (j % 2 ? [] : [[v, headers[j + 1]]]));
+				const seen = new Set();
+				for (const [name, value] of pairs) {
+					const lower = String(name).toLowerCase();
+					if (seen.has(lower) && typeof res.appendHeader === 'function') res.appendHeader(name, value);
+					else res.setHeader(name, value);
+					seen.add(lower);
+				}
+			}
+			const cache = String(res.getHeader('cache-control') ?? '');
+			if (!/\b(private|no-store)\b/i.test(cache)) res.setHeader('Cache-Control', 'private, no-cache');
+			if (setCookie) {
+				const current = res.getHeader('set-cookie');
+				res.setHeader('Set-Cookie', [...(current === undefined ? [] : Array.isArray(current) ? current : [String(current)]), setCookie]);
+			}
+		}
+		return writeHead.call(res, status, ...rest);
+	};
+}
+
 
 /**
  * Turns the response into a 301 to `location` if the handler answers 404, however it

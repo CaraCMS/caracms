@@ -352,6 +352,17 @@ test('GET with Accept text/html is the plain page with the full connector URL, V
 	assert.ok((await noUrl.text()).includes('http://localhost:4321/mcp'));
 });
 
+test("the browser page takes the site's stylesheet after its own styles, and has no second style block without one", async () => {
+	const get = () => new Request('https://help.example.com/mcp', { headers: { accept: 'text/html' } });
+	const plain = await (await handlerFor()(get())).text();
+	assert.equal(plain.match(/<style>/g)?.length, 1);
+	const css = ':root { --bg: #fffdf6; } /* </style><script>x</script> */';
+	const html = await (await handlerFor(site, { css })(get())).text();
+	assert.equal(html.match(/<style>/g)?.length, 2);
+	assert.ok(html.indexOf('--bg: #fffdf6') > html.indexOf('prefers-color-scheme: dark'), "the site's styles come after the page's own");
+	assert.equal(html.match(/<\/style>/g)?.length, 2, "a </style> inside the stylesheet doesn't close the block");
+});
+
 test('any other GET, and DELETE (and other methods), are 405 with Allow: POST', async () => {
 	const handle = handlerFor();
 	for (const [method, accept] of [

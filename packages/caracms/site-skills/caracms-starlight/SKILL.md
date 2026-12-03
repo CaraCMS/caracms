@@ -193,7 +193,8 @@ does, in order. Commands run from the site's root (`pnpm caracms …`, or `npx c
    point at. `starlightKit()` with no `mcp` leaves it off, and then those two show no
    connect links. Pass `mcp: { product: 'The product', example: 'How do I get started?' }` to
    name the product the docs are about and give the setup page an example question.
-   Without them the words are general.
+   Without them the words are general. `css: './src/styles/mcp.css'` there gives the setup
+   page the site's look (section 3).
 
    `starlightKit({ groupLabels: { 'how-tos': 'How-to guides' } })` labels a sidebar group
    that is a folder with no page of its own, keyed by the folder's path; without it the
@@ -357,11 +358,17 @@ The kit's tests are in `test/`, beside `test/site/harness.ts`, which builds the 
   children, then one `##` per sidebar group. `/llms-full.txt`: every page's Markdown, Home
   first, then sidebar order. Hidden pages are in none of them; their `.md` answers 404.
 
-- **`mcp` option:** `starlightKit({ mcp })` is `true` or `{ product, example }`, and off by
+- **`mcp` option:** `starlightKit({ mcp })` is `true` or `{ product, example, css }`, and off by
   default, so copying the kit never opens a public endpoint by surprise. `product` is the
   product the docs are about (the Ask your AI card says "Ask your AI about <product>");
   `example` is a question someone might ask (the setup page leads with it). Left out, the
-  words are general.
+  words are general. `css` is a stylesheet for the setup page, as a path from the project
+  root (needs the kit from the release after 0.23.0). That page stands alone, outside
+  Starlight and `customCss`, so without it the page is plain, in light and dark. The
+  stylesheet is added after the page's own styles: set its variables (`--bg`, `--fg`,
+  `--muted`, `--box`, `--line`, `--btn`, `--btn-fg`, with `color-scheme: light` for one
+  theme) and style its markup, both listed at the top of `mcp/browser-page.ts`. It goes
+  through Vite, so an `@font-face` there can point at a font file in `src/`.
 - **`/mcp`:** read-only over the public pages, with two tools, `search` and `fetch`. No
   sign-in, since the pages are public. It is rate-limited per client (300 requests a minute;
   off under `astro dev`). A browser's GET gets a setup page, with Claude and ChatGPT steps

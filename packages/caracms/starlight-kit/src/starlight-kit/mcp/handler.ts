@@ -35,6 +35,8 @@ export type McpOptions = {
 	log?: (line: string) => void;
 	/** A question someone might ask, shown on the browser page (`mcp: { example }`). */
 	example?: string | null;
+	/** The site's stylesheet for the browser page, as text (`mcp: { css }`). */
+	css?: string | null;
 	/** The limiter's clock, for tests. */
 	now?: () => number;
 };
@@ -118,7 +120,7 @@ function server(site: McpSite, base: string, log: (line: string) => void): McpSe
 
 /** The `/mcp` route's handler: `request` in, `Response` out. */
 export function mcpHandler(options: McpOptions): (request: Request) => Promise<Response> {
-	const { dev: inDev, example } = options;
+	const { dev: inDev, example, css } = options;
 	const log = options.log ?? ((line: string) => console.log(line));
 	const limiter = inDev ? null : createRateLimiter(options.now ? { now: options.now } : {});
 	const baseOf = (request: Request) => (options.siteUrl ?? new URL(request.url).origin).replace(/\/+$/, '');
@@ -142,7 +144,7 @@ export function mcpHandler(options: McpOptions): (request: Request) => Promise<R
 		}
 		if (request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html')) {
 			const site = await options.site();
-			return new Response(browserPage(site.name, `${baseOf(request)}/mcp`, example ?? null), {
+			return new Response(browserPage(site.name, `${baseOf(request)}/mcp`, example ?? null, css ?? null), {
 				headers: { 'Content-Type': 'text/html; charset=utf-8', Vary: 'Accept', 'X-Robots-Tag': 'noindex' },
 			});
 		}

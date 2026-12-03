@@ -12,13 +12,21 @@
  *
  * No Starlight, inline CSS with a dark variant, `noindex`. Generic words: the site's name is
  * passed in. The page actions' "Connect to ChatGPT" links to `#chatgpt`.
+ *
+ * The site's look: `css` (`starlightKit({ mcp: { css } })`) is the site's own stylesheet, added
+ * after the page's styles so it wins. What there is to style:
+ * - the variables on `:root`: `--bg`, `--fg`, `--muted`, `--box` (the URL and the example),
+ *   `--line`, `--btn`, `--btn-fg`. The dark variant sets the same ones, so a stylesheet that
+ *   sets them all (and `color-scheme: light`) makes the page one theme.
+ * - the markup: `main`, `h1`, `h2`, `.lead`, `blockquote` (the example), `.url` (its `code` and
+ *   Copy `button.quiet`), `section` (`#claude`, `#chatgpt`), `a.button`, `.note`.
  */
 import { claudeInstallUrl, claudeOrgInstallUrl } from './links.ts';
 
 const escapeHtml = (text: string): string =>
 	text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-export function browserPage(name: string, endpoint: string, example: string | null = null): string {
+export function browserPage(name: string, endpoint: string, example: string | null = null, css: string | null = null): string {
 	const site = escapeHtml(name || 'this site');
 	const url = escapeHtml(endpoint);
 	const install = escapeHtml(claudeInstallUrl(name || 'Docs', endpoint));
@@ -55,7 +63,10 @@ export function browserPage(name: string, endpoint: string, example: string | nu
 	.note { font-size: 0.9rem; margin: 0; }
 	.note + .note { margin-top: 0.5rem; }
 </style>
-</head>
+${css ? `<style>
+${css.replace(/<\/(style)/gi, '<\\/$1')}
+</style>
+` : ''}</head>
 <body>
 <main>
 <h1>Use ${site} in Claude or ChatGPT</h1>

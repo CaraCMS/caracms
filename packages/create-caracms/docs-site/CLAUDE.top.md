@@ -7,7 +7,7 @@ A docs site on CaraCMS and Starlight. Every page is a CaraCMS page, a JSON file 
 - **`src/starlight-kit/`** is caracms's docs kit, copied from the package (`node_modules/caracms/starlight-kit/`): the page component, the docs blocks, the sidebar, the `.md` copies, `llms.txt`, the page actions and `/mcp`. It holds no site names. Keep it that way, so a newer kit can be copied over it.
 - **The look** is `src/styles/site.css` (Starlight's variables, and the asides) and `starlight({ … })` in `astro.config.mjs` (logo, favicon, components).
 - **The title is in three places**, which start the same: `starlight({ title })` in `astro.config.mjs`, Home's title (`content/pages/index.json`), and Site Settings' brand name (`content/site-settings.json`, which the sign-in page and form emails use). Change all three together.
-- **`/mcp` is on** (`starlightKit({ mcp: true })` in `astro.config.mjs`): read-only over the public pages, and rate-limited. The page actions' Connect links and Home's Ask your AI card point at it. `starlightKit()` with no options turns it off. `mcp: { product, example }` gives it the product's name and an example question.
+- **`/mcp` is on** (`starlightKit({ mcp: true })` in `astro.config.mjs`): read-only over the public pages, and rate-limited. The page actions' Connect links and Home's Ask your AI card point at it. `starlightKit()` with no options turns it off. `mcp: { product, example, css }` gives it the product's name, an example question, and a stylesheet for its setup page (the page a browser gets at `/mcp`, which stands outside Starlight and `site.css`).
 - **`docs/decisions.md`**: the calls this site rests on.
 
 ## Running it

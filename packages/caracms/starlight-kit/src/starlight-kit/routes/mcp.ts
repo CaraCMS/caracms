@@ -14,7 +14,7 @@ import type { APIRoute } from 'astro';
 import { contentReader } from 'caracms/content';
 import { site } from 'virtual:caracms/config';
 import { build } from 'virtual:caracms/public';
-import { clientDir, mcpExample, rootDir } from 'virtual:starlight-kit/config';
+import { clientDir, mcpCss, mcpExample, rootDir } from 'virtual:starlight-kit/config';
 import { mcpHandler } from '../mcp/handler.ts';
 import { builtSite, contentSite } from '../mcp/pages.ts';
 import { pageToMarkdown } from '../writer.ts';
@@ -33,6 +33,7 @@ const handle = mcpHandler({
 	siteUrl: build.siteUrl,
 	dev,
 	example: mcpExample,
+	css: mcpCss,
 });
 
 export const ALL: APIRoute = ({ request }) => handle(request);

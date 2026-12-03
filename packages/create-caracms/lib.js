@@ -258,7 +258,8 @@ export default defineConfig({
 		starlightKit({
 			mcp: true,
 			// /mcp in the site's own words: the product the docs are about, and a question someone might ask.
-			// mcp: { product: 'The product', example: 'How do I get started?' },
+			// css is a stylesheet for the setup page a browser gets at /mcp, which stands outside Starlight.
+			// mcp: { product: 'The product', example: 'How do I get started?', css: './src/styles/mcp.css' },
 			// Labels for sidebar groups (a folder with no page of its own), keyed by the folder's path.
 			// Without one, a group is labelled the way the editor labels the folder.
 			// groupLabels: { guides: 'Guides' },

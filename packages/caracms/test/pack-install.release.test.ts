@@ -59,10 +59,9 @@ describe('the tarball (Acceptance 1, 3)', () => {
 		assert.equal(pkg.license, 'MIT');
 	});
 
-	test('the README says it\'s unsupported, names no repository, and starts at caracms init', () => {
+	test('the README says where bug reports go, and starts at caracms init', () => {
 		const readme = execFileSync('tar', ['-xzOf', tarball, 'package/README.md'], { encoding: 'utf8' });
-		assert.match(readme, /unsupported/i);
-		assert.doesNotMatch(readme, /github\.com|gitlab|bitbucket/i);
+		assert.match(readme, /github\.com\/CaraCMS\/caracms\/issues/);
 		assert.match(readme, /caracms init/);
 	});
 });

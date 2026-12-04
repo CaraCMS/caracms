@@ -76,6 +76,6 @@ Run inside an Astro site, it stops and points at `npx caracms init`, which adds 
 
 If a step fails, what was made so far stays in the folder, with the command that failed and what it printed.
 
-MIT licensed. caracms is unsupported: use it as it is.
+MIT licensed. Bug reports are welcome as [issues](https://github.com/CaraCMS/caracms/issues); pull requests aren't being taken for now.
 
 CaraCMS is a trademark of Caracode. The MIT license covers the code, not the name: a fork or a hosted service needs a name of its own.

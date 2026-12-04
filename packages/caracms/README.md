@@ -4,9 +4,12 @@ A visual CMS for Astro sites, with the content in git. Editors change a site in 
 pages, at `/admin`; what they publish is JSON files in the site's repository, which the
 site builds from.
 
-**caracms is unsupported.** It's published so that the sites built on it can be installed
-and run by whoever looks after them. There's no issue tracker and no support: use it as it
-is, under the MIT license.
+The docs are at [docs.caracms.com](https://docs.caracms.com), and the source is
+[on GitHub](https://github.com/CaraCMS/caracms).
+
+Bug reports are welcome as [issues](https://github.com/CaraCMS/caracms/issues). Pull
+requests aren't being taken for now, and there's no support beyond that: use it as it is,
+under the MIT license.
 
 CaraCMS is a trademark of Caracode. The MIT license covers the code, not the name: a fork
 or a hosted service needs a name of its own.

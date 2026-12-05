@@ -29,5 +29,8 @@ pnpm-debug.log*
 # Private planning notes: a git repo of their own (see AGENTS.md, Planning)
 notes/
 
+# Never a docs/ folder here: specs and decisions live in notes/
+docs/
+
 # Private keys never belong in this repo
 *.pem

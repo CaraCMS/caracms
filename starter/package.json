@@ -18,9 +18,9 @@
     "restyle-proof": "node --experimental-strip-types scripts/restyle-proof.ts"
   },
   "dependencies": {
-    "@astrojs/node": "^11.1.7",
+    "@astrojs/node": "^11.1.12",
     "@tailwindcss/vite": "^4.3.3",
-    "astro": "^7.3.8",
+    "astro": "^7.4.7",
     "caracms": "workspace:*",
     "gsap": "^3.15.0",
     "locomotive-scroll": "^5.0.1",

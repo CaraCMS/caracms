@@ -210,7 +210,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		// The diffs: package.json's start and dependencies, astro.config's imports and keys, a whole new file.
 		assert.match(dry.out, /--- a\/package\.json\n\+\+\+ b\/package\.json\n/);
 		assert.match(dry.out, /-    "start": "node server\.mjs",\n\+    "start": "caracms start",/);
-		assert.match(dry.out, /\+    "@astrojs\/node": "\^11\.1\.7",/);
+		assert.match(dry.out, /\+    "@astrojs\/node": "\^11\.1\.12",/);
 		assert.match(dry.out, /\+    "caracms": "\d+\.\d+\.\d+",/);
 		assert.match(dry.out, /\+    "railway": "\^3\.16\.0",/);
 		assert.match(dry.out, /\+import node from '@astrojs\/node';\n\+import caracms from 'caracms';\n\+import site from '\.\/caracms\.config\.ts';/);
@@ -413,7 +413,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 describe('a site builds after init, and a document renders through the templates (Acceptance 5)', () => {
 	test('existing pages build as before; content/pages/hello.json is at /hello', async () => {
 		const site = makeSite('build', {
-			'package.json': '{\n  "name": "tiny-site",\n  "type": "module",\n  "dependencies": {\n    "astro": "^7.3.8"\n  }\n}\n',
+			'package.json': '{\n  "name": "tiny-site",\n  "type": "module",\n  "dependencies": {\n    "astro": "^7.4.7"\n  }\n}\n',
 			'astro.config.mjs': "import { defineConfig } from 'astro/config';\n\nexport default defineConfig({});\n",
 			'tsconfig.json': '{\n  "extends": "astro/tsconfigs/base"\n}\n',
 			'src/pages/index.astro': '<h1>Home, as code</h1>\n',
@@ -446,7 +446,7 @@ describe('a site builds after init, and a document renders through the templates
 });
 
 describe('blockers (Decision 9, Acceptance 6–7)', () => {
-	const pkg = (extra: Record<string, unknown> = {}) => `${JSON.stringify({ name: 'x', type: 'module', dependencies: { astro: '^7.3.8' }, ...extra }, null, 2)}\n`;
+	const pkg = (extra: Record<string, unknown> = {}) => `${JSON.stringify({ name: 'x', type: 'module', dependencies: { astro: '^7.4.7' }, ...extra }, null, 2)}\n`;
 	const NODE_CONFIG = "import { defineConfig } from 'astro/config';\nimport node from '@astrojs/node';\n\nexport default defineConfig({\n  adapter: node({ mode: 'standalone' }),\n});\n";
 
 	async function refused(site: Site, write = false) {
@@ -460,7 +460,7 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 
 	test('High-street coffee roaster on the Node adapter (npm): exactly its sitemap.xml.ts and robots.txt.ts', async () => {
 		const site = makeSite('node-own-seo', {
-			'package.json': pkg({ name: 'high-street-coffee', dependencies: { '@astrojs/node': '^11.1.9', astro: '^7.3.8' } }),
+			'package.json': pkg({ name: 'high-street-coffee', dependencies: { '@astrojs/node': '^11.1.12', astro: '^7.4.7' } }),
 			'package-lock.json': '{}\n',
 			'astro.config.mjs': NODE_CONFIG,
 			'src/pages/index.astro': '',
@@ -476,7 +476,7 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 
 	test('High-street coffee roaster on the Cloudflare adapter, with its own sitemap: both named in one run', async () => {
 		const site = makeSite('cloudflare-own-seo', {
-			'package.json': pkg({ dependencies: { '@astrojs/cloudflare': '^14.3.4', astro: '^7.3.8' } }),
+			'package.json': pkg({ dependencies: { '@astrojs/cloudflare': '^14.3.4', astro: '^7.4.7' } }),
 			'astro.config.mjs': "import { defineConfig } from 'astro/config';\nimport cloudflare from '@astrojs/cloudflare';\n\nexport default defineConfig({\n  adapter: cloudflare({ imageService: 'passthrough' }),\n});\n",
 			'src/pages/sitemap.xml.ts': '',
 		});
@@ -487,7 +487,7 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 
 	test('a Tina site is named as one', async () => {
 		const site = makeSite('tina', {
-			'package.json': pkg({ dependencies: { astro: '^7.3.5', tinacms: '^2.0.0', '@tinacms/astro': '^0.7.1' } }),
+			'package.json': pkg({ dependencies: { astro: '^7.4.7', tinacms: '^2.0.0', '@tinacms/astro': '^0.7.1' } }),
 			'tina/config.ts': 'export default {};\n',
 			'content/pages/home.md': '# Home\n',
 			'astro.config.mjs': NODE_CONFIG,
@@ -511,7 +511,7 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 		assert.deepEqual(p.problems, []);
 		assert.ok(p.notes.includes('tina/__generated__/ is left over from Tina (nothing under tina/ is tracked): delete it.'), p.notes.join('\n'));
 		// With tinacms still in the dependencies, it's a Tina site by that alone.
-		writeFileSync(join(site.root, 'package.json'), pkg({ dependencies: { astro: '^7.3.8', tinacms: '^2.0.0' } }));
+		writeFileSync(join(site.root, 'package.json'), pkg({ dependencies: { astro: '^7.4.7', tinacms: '^2.0.0' } }));
 		site.commit('tinacms back');
 		const problems = await refused(site);
 		assert.ok(problems.includes('This is a Tina site (tinacms in its dependencies): Tina sites come in through a port, not `init`.'), problems.join('\n'));
@@ -555,7 +555,7 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 		const none = makeSite('no-astro', { 'package.json': '{ "name": "x" }\n' }, { inPackage: false });
 		assert.ok((await refused(none)).some((p) => /^There's no Astro here/.test(p)));
 		const old = makeSite('old-astro', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^6.2.0' } })}\n` }, { inPackage: false });
-		assert.ok((await refused(old)).some((p) => /^Astro \^6\.2\.0 is outside the range caracms .* works with \(\^7\.3\.8\)/.test(p)));
+		assert.ok((await refused(old)).some((p) => /^Astro \^6\.2\.0 is outside the range caracms .* works with \(\^7\.4\.7\)/.test(p)));
 	});
 
 	test('robots.txt and sitemap.xml in public/ are the site\'s own too: the gate answers /robots.txt before static files, and caracms makes the sitemap', async () => {
@@ -579,7 +579,7 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 
 	test('--write after installing caracms: the refusal says to commit the install first, with the git line', async () => {
 		const site = makeSite('fresh-install', { 'package.json': pkg(), 'pnpm-lock.yaml': "lockfileVersion: '9.0'\n" });
-		writeFileSync(join(site.root, 'package.json'), pkg({ dependencies: { astro: '^7.3.8', caracms: '0.0.0' } }));
+		writeFileSync(join(site.root, 'package.json'), pkg({ dependencies: { astro: '^7.4.7', caracms: '0.0.0' } }));
 		writeFileSync(join(site.root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n# caracms\n");
 		const problems = await refused(site, true);
 		assert.deepEqual(problems, ['package.json and pnpm-lock.yaml have uncommitted changes, which installing caracms makes. Commit the install first, so init\'s change is one reviewable diff of its own: `git add package.json pnpm-lock.yaml && git commit -m "Install caracms"`, then run init again.']);
@@ -587,10 +587,10 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 		execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-qm', 'Install caracms'], { cwd: site.root });
 		assert.equal((await init(site, true)).code, 0);
 		// Another file beside them is the general refusal.
-		writeFileSync(join(site.root, 'package.json'), pkg({ dependencies: { astro: '^7.3.8', caracms: '0.0.1' } }));
+		writeFileSync(join(site.root, 'package.json'), pkg({ dependencies: { astro: '^7.4.7', caracms: '0.0.1' } }));
 		writeFileSync(join(site.root, 'astro.config.mjs'), `${site.read('astro.config.mjs')}// more\n`);
 		site.commit('init');
-		writeFileSync(join(site.root, 'package.json'), pkg({ dependencies: { astro: '^7.3.8', caracms: '0.0.2' } }));
+		writeFileSync(join(site.root, 'package.json'), pkg({ dependencies: { astro: '^7.4.7', caracms: '0.0.2' } }));
 		writeFileSync(join(site.root, 'astro.config.mjs'), `${site.read('astro.config.mjs')}// more\n`);
 		const general = await refused(site, true);
 		assert.match(general[0]!, /^There are uncommitted changes to tracked files \(astro\.config\.mjs, package\.json\): commit or stash them first/);
@@ -615,7 +615,7 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 describe('existing files init can\'t edit safely (Decision 8), and Railway (Decision 11, Acceptance 8)', () => {
 	test('a site\'s own .railway/railway.ts is never edited: caracms\'s needs are printed', async () => {
 		const own = '// the site\'s own Railway file\n';
-		const site = makeSite('railway', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n`, '.railway/railway.ts': own });
+		const site = makeSite('railway', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.4.7' } })}\n`, '.railway/railway.ts': own });
 		const r = await init(site, true);
 		assert.equal(r.code, 0, r.err);
 		assert.equal(site.read('.railway/railway.ts'), own);
@@ -625,7 +625,7 @@ describe('existing files init can\'t edit safely (Decision 8), and Railway (Deci
 	});
 
 	test('with --railway, a missing one is made with SITE and GITHUB_REPO from the folder and the remote, for npm', async () => {
-		const site = makeSite('railway-new', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n`, 'package-lock.json': '{}\n' });
+		const site = makeSite('railway-new', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.4.7' } })}\n`, 'package-lock.json': '{}\n' });
 		execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:example-org/weekend-bikes.git'], { cwd: site.root });
 		assert.equal((await init(site, true, true)).code, 0);
 		const railway = site.read('.railway/railway.ts');
@@ -636,7 +636,7 @@ describe('existing files init can\'t edit safely (Decision 8), and Railway (Deci
 
 	test('an astro.config without defineConfig({ … }) is left alone, with the lines to add', async () => {
 		const text = "const config = { server: { port: 4321 } };\nexport default config;\n";
-		const site = makeSite('odd-config', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n`, 'astro.config.mjs': text });
+		const site = makeSite('odd-config', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.4.7' } })}\n`, 'astro.config.mjs': text });
 		const r = await init(site, true);
 		assert.equal(r.code, 0, r.err);
 		assert.equal(site.read('astro.config.mjs'), text);
@@ -645,7 +645,7 @@ describe('existing files init can\'t edit safely (Decision 8), and Railway (Deci
 
 	test('existing integrations: caracms(site) goes in the list', async () => {
 		const site = makeSite('integrations', {
-			'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n`,
+			'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.4.7' } })}\n`,
 			'astro.config.mjs': "import { defineConfig } from 'astro/config';\nimport mdx from '@astrojs/mdx';\n\nexport default defineConfig({\n\tintegrations: [mdx()],\n});\n",
 		});
 		assert.equal((await init(site, true)).code, 0);
@@ -658,7 +658,7 @@ describe('existing files init can\'t edit safely (Decision 8), and Railway (Deci
 
 	test('a CLAUDE.md with a start marker and no end marker is left alone, with the block printed to add by hand (Acceptance 10)', async () => {
 		const text = `# The site\n\n${MARK_START}\n## caracms\n\nAn old block whose end was deleted.\n\n## Deploying\n\nThe site's own notes.\n`;
-		const site = makeSite('orphan-marker', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n`, 'CLAUDE.md': text });
+		const site = makeSite('orphan-marker', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.4.7' } })}\n`, 'CLAUDE.md': text });
 		const dry = await init(site);
 		assert.equal(dry.code, 0, dry.err);
 		assert.doesNotMatch(dry.out, /^ {2}(add|edit) {4}CLAUDE\.md$/m);
@@ -671,7 +671,7 @@ describe('existing files init can\'t edit safely (Decision 8), and Railway (Deci
 
 	test('a command that fails names itself, not `caracms start`', () => {
 		// .claude is a file, so linking the skills under it fails part-way through --write.
-		const site = makeSite('fatal', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n`, '.claude': 'not a folder\n' });
+		const site = makeSite('fatal', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.4.7' } })}\n`, '.claude': 'not a folder\n' });
 		const r = cli(site, 'init', '--write', '--standalone');
 		assert.equal(r.status, 1);
 		assert.match(r.stderr, /^caracms init: /);
@@ -679,7 +679,7 @@ describe('existing files init can\'t edit safely (Decision 8), and Railway (Deci
 	});
 
 	test('a site with no CLAUDE.md gets one, with just the block', async () => {
-		const site = makeSite('claude', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.3.8' } })}\n` });
+		const site = makeSite('claude', { 'package.json': `${JSON.stringify({ name: 'x', dependencies: { astro: '^7.4.7' } })}\n` });
 		assert.equal((await init(site, true)).code, 0);
 		assert.equal(site.read('CLAUDE.md'), `${claudeBlock(skillNames(), 'standalone')}\n`);
 		assert.ok(site.read('CLAUDE.md').endsWith(`${MARK_END}\n`));

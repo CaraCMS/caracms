@@ -17,7 +17,7 @@ after(() => {
 });
 
 const FILES: Record<string, string> = {
-	'package.json': '{\n  "name": "yaml-site",\n  "type": "module",\n  "dependencies": {\n    "astro": "^7.3.8"\n  }\n}\n',
+	'package.json': '{\n  "name": "yaml-site",\n  "type": "module",\n  "dependencies": {\n    "astro": "^7.4.7"\n  }\n}\n',
 	'astro.config.mjs': "import { defineConfig } from 'astro/config';\n\nexport default defineConfig({ trailingSlash: 'never' });\n",
 	'tsconfig.json': '{\n  "extends": "astro/tsconfigs/base"\n}\n',
 	'src/content.config.ts':

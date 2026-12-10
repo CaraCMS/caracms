@@ -17,7 +17,7 @@ test("the docs target's astro.config has every line init writes on the Starlight
 	const root = mkdtempSync(join(tmpdir(), 'caracms-docs-config-'));
 	try {
 		copyFileSync(fixture, join(root, 'astro.config.mjs'));
-		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'docs', type: 'module', dependencies: { astro: '^7.4.0', '@astrojs/starlight': '0.42.10' } }));
+		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'docs', type: 'module', dependencies: { astro: '^7.4.7', '@astrojs/starlight': '0.42.10' } }));
 		const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=test@example.com', '-c', 'user.name=test', ...args], { cwd: root });
 		git('init', '--quiet');
 		git('add', '--all');

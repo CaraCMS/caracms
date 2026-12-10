@@ -94,7 +94,7 @@ export function secretNote(secret = newSecret()) {
 }
 
 /** What init adds to a site's package.json (Decisions 7 and 11). */
-export const VERSIONS = { node: '^11.1.7', railway: '^3.16.0' };
+export const VERSIONS = { node: '^11.1.12', railway: '^3.16.0' };
 
 export const MARK_START = '<!-- caracms:start -->';
 export const MARK_END = '<!-- caracms:end -->';
@@ -233,7 +233,7 @@ const parseVersion = (v) => {
 	return m ? m.slice(1, 4).map(Number) : null;
 };
 
-/** Does `version` satisfy the package's peer range for Astro (a caret range: `^7.3.8`)? */
+/** Does `version` satisfy the package's peer range for Astro (a caret range: `^7.4.7`)? */
 function inPeerRange(version, range) {
 	const v = parseVersion(version);
 	const r = parseVersion(range);

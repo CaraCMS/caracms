@@ -121,12 +121,12 @@ describe('the file route, served by astro dev', () => {
 		const up = await ask(site.port, `/files/../uploads/${H}/rulebook.pdf`);
 		assert.equal(up.status, 404);
 		assert.notEqual(up.body.toString('utf8'), NOT_FOUND_TEXT);
-		// A malformed escape: under `astro dev`, Vite answers 500 "URI malformed" before Astro
-		// sees it. (A built server's Astro falls back to the raw path, so the route answers its
+		// A malformed escape: under `astro dev`, the dev server refuses it (400, or 500 "URI
+		// malformed" on an older Astro) before the route sees it. (A built server's Astro falls back to the raw path, so the route answers its
 		// 404; the handler's own test covers that answer.)
 		for (const path of [`/files/${H}/rule%zzbook.pdf`, `/files/${H}/rule%e9book.pdf`]) {
 			const res = await ask(site.port, path);
-			assert.ok(res.status === 404 || res.status === 500, `${path}: ${res.status}`);
+			assert.ok([400, 404, 500].includes(res.status), `${path}: ${res.status}`);
 		}
 		assert.deepEqual(memoryMedia().bucket.calls, [], 'the bucket was never asked');
 	});

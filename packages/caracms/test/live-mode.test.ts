@@ -15,7 +15,7 @@ const app = {
 	GITHUB_APP_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----',
 	RAILWAY_GIT_REPO_OWNER: 'CaraCodeDev',
 	RAILWAY_GIT_REPO_NAME: 'caracms-git-spike',
-	CARACMS_SECRET: 's'.repeat(32),
+	CARACMS_SECRET: 's'.repeat(32).repeat(32),
 	SITE_URL: 'https://example.com',
 };
 
@@ -76,7 +76,7 @@ describe('readMode', () => {
 	});
 
 	test('CARACMS_GITHUB=memory: live in dev with no App; refused in production', () => {
-		const m = readMode({ CARACMS_GITHUB: 'memory', CARACMS_SECRET: 'x', CARACMS_TIMINGS: '{"sweepIdleMs":2000}' }, false);
+		const m = readMode({ CARACMS_GITHUB: 'memory', CARACMS_SECRET: 'x'.repeat(32), CARACMS_TIMINGS: '{"sweepIdleMs":2000}' }, false);
 		assert.equal(m.kind, 'live');
 		if (m.kind === 'live') {
 			assert.deepEqual(m.settings.github, { kind: 'memory' });
@@ -274,7 +274,7 @@ describe('the site config: repoPath and timeZone', () => {
 describe('the runtime on the in-memory GitHub', () => {
 	test('seeded from the site\'s files on disk as main; drafts created from it', async () => {
 		const s = resolveSite(variant({ repoPath: 'starter' } as Partial<SiteConfig>), siteRoot);
-		const mode = readMode({ CARACMS_GITHUB: 'memory', CARACMS_SECRET: 'x' }, false);
+		const mode = readMode({ CARACMS_GITHUB: 'memory', CARACMS_SECRET: 'x'.repeat(32) }, false);
 		assert.equal(mode.kind, 'live');
 		if (mode.kind !== 'live') return;
 		const rt = await createLiveRuntime({ site: s, settings: mode.settings, log: () => {} });
@@ -286,7 +286,7 @@ describe('the runtime on the in-memory GitHub', () => {
 	});
 
 	test('refused when NODE_ENV is production', async () => {
-		const mode = readMode({ CARACMS_GITHUB: 'memory', CARACMS_SECRET: 'x' }, false);
+		const mode = readMode({ CARACMS_GITHUB: 'memory', CARACMS_SECRET: 'x'.repeat(32) }, false);
 		if (mode.kind !== 'live') return assert.fail('expected live');
 		const before = process.env.NODE_ENV;
 		process.env.NODE_ENV = 'production';

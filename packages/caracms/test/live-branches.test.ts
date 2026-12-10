@@ -25,7 +25,7 @@ const edit = (text: string, patch: (v: Record<string, unknown>) => void) => {
 };
 
 describe('readMode: the branch settings', () => {
-	const memory = { CARACMS_GITHUB: 'memory', CARACMS_SECRET: 'x' };
+	const memory = { CARACMS_GITHUB: 'memory', CARACMS_SECRET: 'x'.repeat(32) };
 	const live = (env: Record<string, string>) => {
 		const m = readMode({ ...memory, ...env }, false);
 		assert.equal(m.kind, 'live', JSON.stringify(m));

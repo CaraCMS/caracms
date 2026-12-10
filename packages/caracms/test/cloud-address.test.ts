@@ -7,9 +7,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { keyCheck } from '../bin/init.mjs';
+import { keyCheck, newSecret, secretNote } from '../bin/init.mjs';
 import { cloudUrlProblem, readCloudEnv, run as runMedia } from '../bin/media.mjs';
-import { CLOUD_URL_PROBLEM, readMode } from '../src/live/mode.ts';
+import { CLOUD_URL_PROBLEM, MIN_SECRET_LENGTH, readMode, SHORT_SECRET_PROBLEM } from '../src/live/mode.ts';
 
 const empty = mkdtempSync(join(tmpdir(), 'caracms-cloud-address-'));
 const BAD = ['http://cloud.example.com', 'http://cloud.example.com/', 'ftp://cloud.example.com', 'cloud.example.com', 'http://localhost.example.com'];
@@ -64,5 +64,32 @@ describe('a deploy hook is an https:// address', () => {
 		assert.ok(bad.kind === 'unconfigured' && bad.problems.some((p) => /CARACMS_DEPLOY_HOOK_URL must be the hook's https:\/\/ address/.test(p)));
 		assert.ok(!JSON.stringify(bad).includes('hook-secret'));
 		assert.equal(readMode({ ...token, CARACMS_DEPLOY_HOOK_URL: 'https://hooks.example.com/deploy?key=hook-secret' }, true).kind, 'live');
+	});
+});
+
+describe('CARACMS_SECRET is long enough to sign sessions', () => {
+	const base = { CARACMS_GITHUB_TOKEN: 'github_pat_x', GITHUB_REPO: 'example/site', REDIS_URL: 'redis://localhost:6379', SITE_URL: 'https://site.example.com', CARACMS_BACKUP_USER: 'site-a', CARACMS_BACKUP_PASSWORD: 'p'.repeat(24) };
+
+	test('under 32 characters the editor says so and stays off; 32 is enough', () => {
+		assert.equal(MIN_SECRET_LENGTH, 32);
+		for (const secret of ['a', 'short-secret', 'x'.repeat(31)]) {
+			const m = readMode({ ...base, CARACMS_SECRET: secret }, true);
+			assert.equal(m.kind, 'unconfigured', secret);
+			assert.deepEqual(m.kind === 'unconfigured' && m.problems, [SHORT_SECRET_PROBLEM]);
+		}
+		assert.ok(!JSON.stringify(readMode({ ...base, CARACMS_SECRET: 'short-secret' }, true)).includes('short-secret'), 'the secret is never repeated');
+		assert.equal(readMode({ ...base, CARACMS_SECRET: 'x'.repeat(32) }, true).kind, 'live');
+		const unset = readMode(base, true);
+		assert.ok(unset.kind === 'unconfigured' && unset.missing.includes('CARACMS_SECRET') && !unset.problems.includes(SHORT_SECRET_PROBLEM), 'unset is missing, not short');
+	});
+
+	test('caracms init offers one that passes, new each time', () => {
+		const a = newSecret();
+		const b = newSecret();
+		assert.notEqual(a, b);
+		assert.match(a, /^[A-Za-z0-9_-]{64}$/);
+		assert.ok(a.length >= MIN_SECRET_LENGTH);
+		assert.equal(readMode({ ...base, CARACMS_SECRET: a }, true).kind, 'live');
+		assert.ok(secretNote(a).includes(`CARACMS_SECRET=${a}`));
 	});
 });

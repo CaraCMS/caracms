@@ -142,6 +142,9 @@ export function cloudForms(env: Env, services: Services | null = bakedServices()
 export const CLOUD_REPO_PROBLEM = 'CARACMS_CLOUD_KEY is set, so the repo comes from CaraCMS Cloud; remove GITHUB_REPO.';
 export const CLOUD_URL_PROBLEM = (url: string) =>
 	`CARACMS_CLOUD_URL must be the cloud's https:// address (http:// works for localhost only; got "${url}"). Leave it unset for CaraCMS Cloud itself.`;
+/** The fewest characters CARACMS_SECRET may have: it signs every session, so it must be past guessing. */
+export const MIN_SECRET_LENGTH = 32;
+export const SHORT_SECRET_PROBLEM = `CARACMS_SECRET is too short to sign sessions safely: it must be at least ${MIN_SECRET_LENGTH} characters. Set a long random one (\`caracms init\` prints one, or \`openssl rand -base64 48\`); everyone signs in again after it changes.`;
 export const BOTH_REDEPLOYERS_PROBLEM =
 	'Both CARACMS_DEPLOY_HOOK_URL and CARACMS_RAILWAY_TOKEN are set: Try again redeploys through one of them, so set only one.';
 
@@ -269,6 +272,7 @@ export function readMode(env: Env = process.env, production = env.NODE_ENV === '
 		}
 	}
 	const secret = need('CARACMS_SECRET');
+	if (secret && secret.length < MIN_SECRET_LENGTH) problems.push(SHORT_SECRET_PROBLEM);
 	const redisUrl = production ? need('REDIS_URL') : get('REDIS_URL');
 
 	// The address (Decision 7): known, and https:// (but for localhost), in production.

@@ -10,7 +10,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { claudeBlock, HOST_VARIABLES, hostVariablesText, MARK_END, MARK_START, MODE_LINES, NO_PNPM_VERSION_NOTE, plan, pnpmVersionOf, run, skillNames, VERSIONS, WAY_BACK, withoutSkillsApproval, withPnpmSettings, withServices } from '../bin/init.mjs';
+import { claudeBlock, HOST_VARIABLES, hostVariablesText, MARK_END, MARK_START, MODE_LINES, NO_PNPM_VERSION_NOTE, plan, pnpmVersionOf, run, secretNote, skillNames, VERSIONS, WAY_BACK, withoutSkillsApproval, withPnpmSettings, withServices } from '../bin/init.mjs';
 import { REPLACED_NAMES } from '../bin/media.mjs';
 import { STAMP as SKILLS_STAMP, skillsWarning } from '../bin/skills.mjs';
 import { bin } from './helpers/cli-site.ts';
@@ -715,7 +715,10 @@ describe('without --railway: no host file, and the variables any host needs (run
 	test('run again, it has nothing to do, and still prints the list', async () => {
 		site.commit('caracms init');
 		const again = await init(site);
-		assert.equal(again.out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['standalone']}\n\n${hostVariablesText()}\n`);
+		// The list, then a CARACMS_SECRET made on this run (a new one each time).
+		const secret = /\n  CARACMS_SECRET=([A-Za-z0-9_-]{64})\n$/.exec(again.out)?.[1] ?? '';
+		assert.equal(again.out, `caracms init: nothing to do. caracms is set up here.\n\n${MODE_LINES['standalone']}\n\n${hostVariablesText()}\n\n${secretNote(secret)}\n`);
+		assert.notEqual(/CARACMS_SECRET=(\S+)\n$/.exec((await init(site)).out)?.[1], secret);
 		assert.ok(!site.exists('.railway'));
 	});
 

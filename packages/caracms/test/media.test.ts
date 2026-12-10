@@ -185,7 +185,7 @@ describe('the variables (Decision 5)', () => {
 				S3_BUCKET: 'from-the-file',
 				MUX_TOKEN_ID: 'mux',
 				GITHUB_APP_ID: '123',
-				CARACMS_SECRET: 's',
+				CARACMS_SECRET: 's'.repeat(32),
 				REDIS_URL: 'redis://x',
 			},
 			env,

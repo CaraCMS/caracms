@@ -42,7 +42,7 @@ const OWN: Record<string, string> = {
 	GITHUB_APP_PRIVATE_KEY: 'pem',
 	GITHUB_REPO: 'own/site',
 };
-const SERVER = { CARACMS_SECRET: 's'.repeat(32), REDIS_URL: 'redis://localhost:6379', SITE_URL: 'https://example.com' };
+const SERVER = { CARACMS_SECRET: 's'.repeat(32).repeat(32), REDIS_URL: 'redis://localhost:6379', SITE_URL: 'https://example.com' };
 const BOTH = { ...OWN, ...SERVER, CARACMS_CLOUD_KEY: KEY, CARACMS_CLOUD_URL: CLOUD };
 
 /** A stubbed GET /v1/settings, recording every URL fetched. */

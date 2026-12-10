@@ -20,7 +20,7 @@ const TOKEN = 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz';
 const token = {
 	CARACMS_GITHUB_TOKEN: TOKEN,
 	GITHUB_REPO: 'example-org/caracms-git-spike',
-	CARACMS_SECRET: 's'.repeat(32),
+	CARACMS_SECRET: 's'.repeat(32).repeat(32),
 	REDIS_URL: 'rediss://default:x@redis.example.com:6379',
 	SITE_URL: 'https://example.com',
 };
@@ -176,7 +176,7 @@ describe('check 18: on Railway with nothing new configured', () => {
 			{
 				GITHUB_APP_ID: '123',
 				GITHUB_APP_PRIVATE_KEY: 'pem',
-				CARACMS_SECRET: 's'.repeat(32),
+				CARACMS_SECRET: 's'.repeat(32).repeat(32),
 				REDIS_URL: 'redis://redis.railway.internal:6379',
 				RAILWAY_ENVIRONMENT_ID: 'env',
 				RAILWAY_SERVICE_ID: 'svc',

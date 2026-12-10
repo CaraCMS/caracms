@@ -228,7 +228,7 @@ These go on the site's server. `caracms init` prints the same list.
 | `GITHUB_APP_PRIVATE_KEY` | with `GITHUB_APP_ID` | The App's private key. |
 | `SITE_URL` | required | The site's public address, https://. The same value at build and at run time. |
 | `REDIS_URL` | required | The editor's drafts and sessions: `redis://` or `rediss://` (Upstash works, in the site's region). |
-| `CARACMS_SECRET` | required | Signs the editors' sessions. A long random string. |
+| `CARACMS_SECRET` | required | Signs the editors' sessions. A long random string, at least 32 characters (`caracms init` prints one, or `openssl rand -base64 48`); with a shorter one `/admin` answers 503 and says so. |
 | `CARACMS_CLIENT_IP_HEADER` | required off Railway, Fly and Render | Where the visitor's IP comes from: `x-real-ip` for nginx with `proxy_set_header X-Real-IP $remote_addr`, `x-forwarded-for` for Caddy, or `socket` if nothing sits in front of this server. `caracms start` won't start without it. |
 | `CARACMS_ALLOW` | for email sign-in | Who may sign in, comma-separated: addresses (`aoife@example.com`) or whole domains (`@example.com`). The client adds their own people in Site Settings. |
 | `RESEND_API_KEY` | for email sign-in, but not with the cloud key | Sends the sign-in links (and form notifications) through Resend. |

@@ -75,10 +75,10 @@ describe("the key with the site's own forms and email variables (check 19)", () 
 	});
 
 	test('at start (readMode), as unconfigured', () => {
-		const mode = readMode({ ...env, CARACMS_SECRET: 's'.repeat(32), REDIS_URL: 'redis://x', SITE_URL: 'https://example.com' }, true);
+		const mode = readMode({ ...env, CARACMS_SECRET: 's'.repeat(32).repeat(32), REDIS_URL: 'redis://x', SITE_URL: 'https://example.com' }, true);
 		assert.equal(mode.kind, 'unconfigured');
 		assert.ok(mode.kind === 'unconfigured' && mode.problems.includes(sentence), JSON.stringify(mode));
-		const each = readMode({ ...CLOUD_ENV, SUBMISSIONS_S3_SECRET_ACCESS_KEY: 'x', CARACMS_SECRET: 's'.repeat(32), REDIS_URL: 'redis://x', SITE_URL: 'https://example.com' }, true);
+		const each = readMode({ ...CLOUD_ENV, SUBMISSIONS_S3_SECRET_ACCESS_KEY: 'x', CARACMS_SECRET: 's'.repeat(32).repeat(32), REDIS_URL: 'redis://x', SITE_URL: 'https://example.com' }, true);
 		assert.ok(each.kind === 'unconfigured' && each.problems.includes(CLOUD_AND_FORMS_PROBLEM(['SUBMISSIONS_S3_SECRET_ACCESS_KEY'])));
 	});
 

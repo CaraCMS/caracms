@@ -27,6 +27,7 @@
 // 22.12 with no flags.
 
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
@@ -54,7 +55,7 @@ export const HOST_VARIABLES = [
 	{ name: 'GITHUB_APP_PRIVATE_KEY', need: 'with GITHUB_APP_ID', what: "The App's private key." },
 	{ name: 'SITE_URL', need: 'required', what: "The site's public address, https://. The same value at build and at run time." },
 	{ name: 'REDIS_URL', need: 'required', what: "The editor's drafts and sessions: redis:// or rediss:// (Upstash works, in the site's region)." },
-	{ name: 'CARACMS_SECRET', need: 'required', what: "Signs the editors' sessions. A long random string." },
+	{ name: 'CARACMS_SECRET', need: 'required', what: "Signs the editors' sessions. A long random string, at least 32 characters (init prints one below)." },
 	{ name: 'CARACMS_CLIENT_IP_HEADER', need: 'required off Railway, Fly and Render', what: "Where the visitor's IP comes from: x-real-ip for nginx with `proxy_set_header X-Real-IP $remote_addr`, x-forwarded-for for Caddy, or socket if nothing sits in front of this server. `caracms start` won't start without it." },
 	{ name: 'CARACMS_ALLOW', need: 'for email sign-in', what: 'Who may sign in, comma-separated: addresses (aoife@example.com) or whole domains (@example.com). The client adds their own people in Site Settings.' },
 	{ name: 'RESEND_API_KEY', need: 'for email sign-in', what: 'Sends the sign-in links (and form notifications) through Resend.' },
@@ -82,6 +83,14 @@ export function hostVariablesText(mode = null) {
 			: "The variables any host needs, on the site's server (`caracms start` runs it; one instance, behind HTTPS). Set email sign-in, the backup sign-in or both, or nobody can sign in. Images, video and forms have their own variables: the caracms README's Hosting section lists them. `caracms init --railway` writes a Railway setup instead.",
 		...rows.map((r) => `  ${r.name.padEnd(w1)}  ${r.need.padEnd(w2)}  ${r.what}`),
 	].join('\n');
+}
+
+/** A CARACMS_SECRET that passes the running site's check (src/live/mode.ts `MIN_SECRET_LENGTH`): 48 random bytes, 64 characters. */
+export const newSecret = () => randomBytes(48).toString('base64url');
+
+/** The secret init offers, as it prints it: made on this run, written nowhere. */
+export function secretNote(secret = newSecret()) {
+	return `CARACMS_SECRET must be at least 32 random characters. Here is a new one, made just now and stored nowhere, for a site that has none yet (set it on the host, never in the repo; changing a live site's signs everyone out):\n  CARACMS_SECRET=${secret}`;
 }
 
 /** What init adds to a site's package.json (Decisions 7 and 11). */
@@ -1090,7 +1099,7 @@ function report({ changes, notes, done, hostVariables, mode, where, site }, { wr
 	if (notes.length) parts.push(`Notes:\n${notes.map((n) => `  - ${n}`).join('\n')}`);
 	// M5: where the site runs, the key's check, and the move or the way back.
 	parts.push(...where);
-	if (hostVariables) parts.push(hostVariablesText(mode));
+	if (hostVariables) parts.push(hostVariablesText(mode), secretNote());
 	if (changes.length && setUp) {
 		parts.push(write ? 'Next: commit this as one change.' : 'Then, after --write: commit it as one change.');
 	} else if (changes.length) {

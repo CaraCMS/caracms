@@ -135,6 +135,17 @@ export const handler = (req, res) => {
 		res.end('<h1>opinionated</h1>');
 		return;
 	}
+	if (path === '/own-headers' || path === '/admin/own-headers') {
+		// A page that sets these itself, as Astro writes a route's headers: the gate leaves its values alone.
+		res.writeHead(200, { 'content-type': 'text/html', 'referrer-policy': 'same-origin', 'content-security-policy': "default-src 'self'; frame-ancestors 'none'", 'x-frame-options': 'DENY', 'strict-transport-security': 'max-age=60' });
+		res.end('<h1>own</h1>');
+		return;
+	}
+	if (path === '/_astro/app.css') {
+		res.setHeader('Content-Type', 'text/css');
+		res.end('body{}');
+		return;
+	}
 	if (path === '/_caracms/no-such-document') {
 		// The editor's API saying a document isn't there: its own JSON, which the editor reads.
 		res.writeHead(404, { 'content-type': 'application/json' });
@@ -1089,3 +1100,109 @@ describe('a moved held document on a built site (collections under pages, check 
 		server.stop();
 	});
 });
+
+describe('the headers every response carries unless the site sets its own', () => {
+	const HTTPS = { headers: { 'X-Forwarded-Proto': 'https' } };
+	const PASSWORD = 'site:open-sesame';
+	const frame = (res: Reply) => [res.headers['content-security-policy'], res.headers['x-frame-options']];
+
+	test("everywhere: the type is the one sent, and another site learns only this site's origin", async () => {
+		const server = await startServer(site('CaraCMS'), {});
+		assert.match(server.log(), /security headers: on\n?/);
+		for (const [path, options] of [['/', {}], ['/contact', {}], ['/_astro/app.css', {}], ['/nope', {}], ['/robots.txt', {}], ['/health', {}], ['/admin/login', {}], ['/_caracms/form', { method: 'POST', body: 'a=b' }], ['/files/a.pdf', {}]] as const) {
+			const res = await ask(server.port, path, options);
+			assert.equal(res.headers['x-content-type-options'], 'nosniff', path);
+			assert.equal(res.headers['referrer-policy'], 'strict-origin-when-cross-origin', path);
+			assert.equal(res.headers['strict-transport-security'], undefined, `${path}: plain http`);
+		}
+		server.stop();
+	});
+
+	test("the editor and its API may be framed by this site's own pages only; public pages carry no frame rule", async () => {
+		const server = await startServer(site('CaraCMS'), {});
+		for (const path of ['/admin', '/admin/login', '/admin/pages/home', '/_caracms/preview', '/_caracms/no-such-document', '//admin', '/%61dmin', '/%2561dmin', '/%252561dmin/x', '/%255Fcaracms/x', '/ADMIN/x', '/_caracms/']) {
+			assert.deepEqual(frame(await ask(server.port, path)), ["frame-ancestors 'self'", 'SAMEORIGIN'], path);
+		}
+		assert.deepEqual(frame(await ask(server.port, '/_caracms/form', { method: 'POST', body: 'a=b' })), ["frame-ancestors 'self'", 'SAMEORIGIN']);
+		for (const path of ['/', '/contact', '/nope', '/_astro/app.css', '/files/a.pdf', '/administrator', '/100%25-off', '/a%2520b']) {
+			assert.deepEqual(frame(await ask(server.port, path)), [undefined, undefined], path);
+		}
+		server.stop();
+	});
+
+	test('over https, as the proxy in front says, the browser is told to keep to https: this host only, for a year', async () => {
+		const server = await startServer(site('CaraCMS'), {});
+		for (const path of ['/', '/admin/login', '/nope', '/robots.txt']) {
+			assert.equal((await ask(server.port, path, HTTPS)).headers['strict-transport-security'], 'max-age=31536000', path);
+		}
+		assert.equal((await ask(server.port, '/', { headers: { 'X-Forwarded-Proto': 'https, http' } })).headers['strict-transport-security'], 'max-age=31536000', 'the first entry is the visitor\'s');
+		for (const proto of ['http', 'http, https', 'wss', '']) {
+			assert.equal((await ask(server.port, '/', { headers: { 'X-Forwarded-Proto': proto } })).headers['strict-transport-security'], undefined, proto);
+		}
+		server.stop();
+	});
+
+	test("a page's own values stay: the gate fills in only what is missing", async () => {
+		const server = await startServer(site('CaraCMS'), {});
+		for (const path of ['/own-headers', '/admin/own-headers']) {
+			const res = await ask(server.port, path, HTTPS);
+			assert.equal(res.headers['referrer-policy'], 'same-origin', path);
+			assert.equal(res.headers['content-security-policy'], "default-src 'self'; frame-ancestors 'none'", path);
+			assert.equal(res.headers['x-frame-options'], 'DENY', path);
+			assert.equal(res.headers['strict-transport-security'], 'max-age=60', path);
+			assert.equal(res.headers['x-content-type-options'], 'nosniff', path);
+		}
+		// A robots header the gate holds is still the gate's.
+		assert.equal((await ask(server.port, '/admin/own-headers')).headers['x-robots-tag'], 'noindex, nofollow');
+		server.stop();
+	});
+
+	test("the gate's own answers carry them too: the password's 401 and 429, a redirect, a bare 404", async () => {
+		const root = site('CaraCMS');
+		writeFileSync(join(root, 'content/site-settings.json'), JSON.stringify({ title: 'Site Settings', brand: { name: 'CaraCMS' }, redirects: [{ from: '/old', to: '/contact' }] }));
+		const server = await startServer(root, { CARACMS_PRELAUNCH: PASSWORD });
+		const asked = await ask(server.port, '/', HTTPS);
+		assert.equal(asked.status, 401);
+		const moved = await ask(server.port, '/old', { ...HTTPS, auth: PASSWORD });
+		assert.equal(moved.status, 301);
+		const bare = await ask(server.port, '/admin/nope', HTTPS);
+		assert.equal(bare.body, 'Not found.\n');
+		assert.deepEqual(frame(bare), ["frame-ancestors 'self'", 'SAMEORIGIN']);
+		for (const res of [asked, moved, bare]) {
+			assert.equal(res.headers['x-content-type-options'], 'nosniff', String(res.status));
+			assert.equal(res.headers['referrer-policy'], 'strict-origin-when-cross-origin', String(res.status));
+			assert.equal(res.headers['strict-transport-security'], 'max-age=31536000', String(res.status));
+		}
+		server.stop();
+	});
+
+	test('CARACMS_SECURITY_HEADERS: no-hsts leaves out the one a browser remembers, off adds none, anything else stops the start', async () => {
+		const names = ['x-content-type-options', 'referrer-policy', 'content-security-policy', 'x-frame-options', 'strict-transport-security'];
+		const noHsts = await startServer(site('CaraCMS'), { CARACMS_SECURITY_HEADERS: ' No-HSTS ' });
+		assert.match(noHsts.log(), /security headers: on, without Strict-Transport-Security \(CARACMS_SECURITY_HEADERS\)/);
+		const res = await ask(noHsts.port, '/admin', HTTPS);
+		assert.equal(res.headers['strict-transport-security'], undefined);
+		assert.equal(res.headers['x-content-type-options'], 'nosniff');
+		assert.deepEqual(frame(res), ["frame-ancestors 'self'", 'SAMEORIGIN']);
+		noHsts.stop();
+
+		const off = await startServer(site('CaraCMS'), { CARACMS_SECURITY_HEADERS: 'off' });
+		assert.match(off.log(), /security headers: off \(CARACMS_SECURITY_HEADERS\)/);
+		for (const path of ['/', '/admin', '/nope', '/robots.txt']) {
+			const plain = await ask(off.port, path, HTTPS);
+			for (const name of names) assert.equal(plain.headers[name], undefined, `${path} ${name}`);
+		}
+		// What a page sets itself is still its own.
+		assert.equal((await ask(off.port, '/own-headers')).headers['referrer-policy'], 'same-origin');
+		off.stop();
+
+		for (const value of ['false', '0', 'none']) {
+			const { code, log } = await startExpectingExit(site('CaraCMS'), { CARACMS_SECURITY_HEADERS: value });
+			assert.equal(code, 1, value);
+			assert.match(log, /caracms start: CARACMS_SECURITY_HEADERS must be "off", "no-hsts", "on" or unset/, value);
+			assert.doesNotMatch(log, /listening on/);
+		}
+		assert.throws(() => createGate({ handler: () => {}, clientIpSource: 'socket', securityHeaders: 'sometimes' }), /securityHeaders must be one of/);
+	});
+});
+

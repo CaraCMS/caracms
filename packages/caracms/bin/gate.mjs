@@ -112,10 +112,24 @@ function isGuardedView(view) {
 	return path === '/admin' || path.startsWith('/admin/') || path.startsWith('/admin.') || path === '/_caracms' || path.startsWith('/_caracms/');
 }
 
-/** The editor and its API: a path that won't decode counts, as in the guard. */
+/**
+ * The editor and its API: a path that won't decode counts, as in the guard. The router decodes
+ * a path until it stops changing, so `/%2561dmin` is `/admin` to it: each further decoding is
+ * looked at too, and a path still changing after ten counts, as in the guard.
+ */
 export function isGuarded(views) {
 	if (views.app === null || views.full === null) return true;
-	return isGuardedView(views.app) || isGuardedView(views.full);
+	if (isGuardedView(views.app) || isGuardedView(views.full)) return true;
+	let view = views.app;
+	for (let i = 0; i < 10; i++) {
+		const decoded = safeDecode(view);
+		if (decoded === null) return false;
+		const next = decoded.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+		if (next === view) return false;
+		if (isGuardedView(next)) return true;
+		view = next;
+	}
+	return true;
 }
 
 function isExemptView(view) {
@@ -610,6 +624,43 @@ function setOwnHeader(req, name, value) {
 const sha256 = (buf) => createHash('sha256').update(buf).digest();
 
 /**
+ * The headers the gate puts on every response unless the site set its own: a response keeps
+ * whatever value the site's code gave it (its middleware, a route, the sign-in pages' own
+ * stricter ones), and the gate fills in only what is missing.
+ *
+ * - Everywhere: the browser takes a file's type from `Content-Type` alone, and another site
+ *   is sent this site's origin as the referrer, never the page's path.
+ * - The editor and its API (`/admin`, `/_caracms/`): only this site's own pages may frame
+ *   them. `'self'`, not `'none'`: the editor shows the preview in a frame of its own.
+ *   Public pages carry no frame rule, so a site embedded elsewhere on purpose still is.
+ * - Over https (the proxy's `X-Forwarded-Proto`): the browser keeps to https for a year.
+ *   This host only, no `includeSubDomains` and no `preload`. A browser ignores it over
+ *   plain http, so a request that only claims https gains nothing.
+ */
+export const SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' };
+export const EDITOR_FRAME_HEADERS = { 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Frame-Options': 'SAMEORIGIN' };
+export const HSTS_HEADER = { 'Strict-Transport-Security': 'max-age=31536000' };
+
+/** `CARACMS_SECURITY_HEADERS`: unset is `on`; `no-hsts` leaves out the one a browser remembers; `off` adds none. */
+export const SECURITY_HEADERS_MODES = ['on', 'no-hsts', 'off'];
+
+/** The mode a `CARACMS_SECURITY_HEADERS` value asks for, or a sentence saying what's wrong with it. */
+export function securityHeadersMode(raw) {
+	const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+	if (value === '') return { mode: 'on' };
+	if (SECURITY_HEADERS_MODES.includes(value)) return { mode: value };
+	return { problem: `CARACMS_SECURITY_HEADERS must be "off", "no-hsts", "on" or unset (got "${String(raw).trim()}"). Unset, the server adds nosniff, a referrer policy, a frame rule on the editor and, over https, Strict-Transport-Security; "no-hsts" leaves that last one out.` };
+}
+
+/** The gate's own headers on this response: `on404` leaves them on when it replaces what the site wrote. */
+const KEPT_HEADERS = Symbol('caracms.keptHeaders');
+
+const isHttps = (req) => {
+	const proto = req.headers['x-forwarded-proto'];
+	return typeof proto === 'string' && proto.split(',')[0].trim().toLowerCase() === 'https';
+};
+
+/**
  * The gate, as `(req, res) => void` around the adapter's `handler`.
  * @param {{ handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => unknown,
  *   clientIpSource: string, siteUrl?: string, prelaunch?: string, brandName?: string,
@@ -617,11 +668,13 @@ const sha256 = (buf) => createHash('sha256').update(buf).digest();
  *   visibility?: 'public' | 'unlisted' | 'private',
  *   access?: ((question: { cookie: string | null, authorization: string | null, key: string | null, keysOn: boolean }) => Promise<
  *     { kind: 'none' } | { kind: 'unavailable' } | { kind: 'pass', via: 'cookie' | 'key', reader: string, setCookie: string | null }>) | null,
- *   accessTimeoutMs?: number }} options
+ *   accessTimeoutMs?: number, securityHeaders?: string }} options
  *   `access` is the app's answer (src/live/access/entry.ts), null when it couldn't be loaded: a
- *   private site then answers 503 on every checked path.
+ *   private site then answers 503 on every checked path. `securityHeaders` is one of
+ *   `SECURITY_HEADERS_MODES`.
  */
-export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandName, clientDir, redirects = [], log = (line) => console.error(line), visibility = 'public', access = null, accessTimeoutMs = ACCESS_TIMEOUT_MS }) {
+export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandName, clientDir, redirects = [], log = (line) => console.error(line), visibility = 'public', access = null, accessTimeoutMs = ACCESS_TIMEOUT_MS, securityHeaders = 'on' }) {
+	if (!SECURITY_HEADERS_MODES.includes(securityHeaders)) throw new Error(`createGate: securityHeaders must be one of ${SECURITY_HEADERS_MODES.join(', ')}.`);
 	if (!VISIBILITIES.includes(visibility)) throw new Error(`createGate: visibility must be one of ${VISIBILITIES.join(', ')}.`);
 	if (!CLIENT_IP_SOURCES.includes(clientIpSource)) throw new Error(`createGate: clientIpSource must be one of ${CLIENT_IP_SOURCES.join(', ')}.`);
 	let warnedMissing = false;
@@ -672,6 +725,15 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 
 		const views = pathViews(req.url);
 		const indexable = isIndexableHost(req);
+		const guarded = isGuarded(views);
+
+		// The headers every response carries unless the site sets its own. Set before anything
+		// answers, so the gate's own answers have them too; what the site writes later replaces them.
+		if (securityHeaders !== 'off') {
+			const added = { ...SECURITY_HEADERS, ...(guarded ? EDITOR_FRAME_HEADERS : {}), ...(securityHeaders === 'on' && isHttps(req) ? HSTS_HEADER : {}) };
+			for (const [name, value] of Object.entries(added)) res.setHeader(name, value);
+			res[KEPT_HEADERS] = new Set(Object.keys(added).map((name) => name.toLowerCase()));
+		}
 
 		// 1. robots.txt, before the password.
 		if (isRobotsTxt(views)) {
@@ -687,8 +749,6 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 			res.end(req.method === 'HEAD' ? undefined : body);
 			return;
 		}
-
-		const guarded = isGuarded(views);
 
 		// 2. The password.
 		// A visitor past the limit on wrong passwords isn't checked again until their window ends,
@@ -881,7 +941,7 @@ function on404(res, answer, when = () => true) {
 	let replaced = false;
 	const replace = () => {
 		replaced = true;
-		for (const name of res.getHeaderNames()) res.removeHeader(name);
+		for (const name of res.getHeaderNames()) if (!res[KEPT_HEADERS]?.has(name)) res.removeHeader(name);
 		answer(writeHead, end);
 	};
 	const callback = (args) => {

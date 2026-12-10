@@ -162,6 +162,31 @@ describe('caracms start on the built starter, behind the password', { skip }, ()
 		assert.notEqual(admin.status, 401);
 		assert.equal(admin.headers['x-robots-tag'], 'noindex, nofollow');
 	});
+
+	test("what the adapter really writes carries the gate's headers: a page, a built file, a 404, the editor", async () => {
+		const https = { 'X-Forwarded-Proto': 'https' };
+		const asset = readdirSync(join(starter, 'dist/client/_astro')).find((f) => f.endsWith('.css') || f.endsWith('.js'))!;
+		const page = await ask(port, '/', { host: 'site.test', auth: PASSWORD, headers: https });
+		const file = await ask(port, `/_astro/${asset}`, { host: 'site.test', headers: https });
+		const missing = await ask(port, '/no-such-page', { host: 'site.test', auth: PASSWORD, headers: https });
+		const admin = await ask(port, '/admin', { host: 'site.test', headers: https });
+		for (const res of [page, file, missing, admin]) {
+			assert.equal(res.headers['x-content-type-options'], 'nosniff');
+			assert.equal(res.headers['strict-transport-security'], 'max-age=31536000');
+			assert.ok(res.headers['referrer-policy']);
+		}
+		assert.equal(page.headers['referrer-policy'], 'strict-origin-when-cross-origin');
+		// nosniff is only safe because the types are right.
+		assert.match(String(page.headers['content-type']), /^text\/html/);
+		assert.match(String(file.headers['content-type']), asset.endsWith('.css') ? /^text\/css/ : /^(text|application)\/javascript/);
+		for (const res of [page, file, missing]) {
+			assert.equal(res.headers['content-security-policy'], undefined, 'no frame rule on the public site');
+			assert.equal(res.headers['x-frame-options'], undefined);
+		}
+		assert.match(String(admin.headers['content-security-policy']), /frame-ancestors '(self|none)'/);
+		assert.equal(admin.headers['x-frame-options'], 'SAMEORIGIN');
+		assert.equal((await ask(port, '/', { host: 'site.test', auth: PASSWORD })).headers['strict-transport-security'], undefined, 'plain http');
+	});
 });
 
 describe('runs-anywhere check 17 on the built starter: no gate, a forged gate header gets nothing', { skip }, () => {

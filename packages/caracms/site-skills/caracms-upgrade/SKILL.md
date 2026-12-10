@@ -70,8 +70,10 @@ upgrade itself.
 ### 0.25.0
 
 - **Breaks:** Astro older than 7.4.7 is outside the range caracms works with, and so is
-  `@astrojs/node` older than 11.1.12. Move both in the same commit as the bump:
-  `astro@^7.4.7` and `@astrojs/node@^11.1.12` (or newer).
+  `@astrojs/node` older than 11.1.12. Move both in the same commit as the bump, as a pair:
+  the adapter's 11.2 line needs Astro 7.5, so either `astro@^7.5.0` with
+  `@astrojs/node@^11.2.0`, or, staying on Astro 7.4, a 7.4 pin of at least 7.4.7 with
+  `@astrojs/node@~11.1.12`. `caracms init` on a new site picks the adapter the same way.
 - **Breaks:** `CARACMS_SECRET` shorter than 32 characters: `/admin` answers 503 and says so.
   Check the length on the host before deploying; `caracms init` now prints a fresh one to
   copy (`openssl rand -base64 48` does too). Changing it signs everyone out, which this
@@ -90,6 +92,11 @@ upgrade itself.
 - **Breaks:** in redirects and link fields, an address with a backslash or a control character
   is no longer valid: a redirect written that way is dropped, and a link field holding one is
   a validation error. Rare; search `content/` for a backslash in an address if unsure.
+- **Breaks:** on a Starlight site made with `create caracms --template docs`, `astro check`
+  crashes ("convertToTsx is not a function") once the install brings today's
+  `@astrojs/check`, because the site pins `@emnapi/runtime` to 1.x. Remove the pin and its
+  comment (`overrides` in `pnpm-workspace.yaml` or `package.json`, or yarn's `resolutions`),
+  then reinstall. create-caracms 0.3.2 no longer writes it.
 - **Run:** nothing beyond the steps. Everyone signs in again once after the deploy: a session
   from an older caracms isn't one any more.
 - **Shows:** nothing new in the editor. Signing out now ends that session everywhere, not just

@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
-	EMNAPI,
 	PROBLEMS,
 	STARLIGHT_PLACEHOLDER,
 	caracmsSpec,
@@ -29,7 +28,6 @@ import {
 	satisfies,
 	siteTitle,
 	steps,
-	withEmnapiOverride,
 	withStyles,
 } from '../lib.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -273,20 +271,13 @@ test("package.json: the scripts, the kit's and the checks' packages at caracms's
 	assert.equal(pnpm.scripts.test, "tsx --test 'test/**/*.test.ts'");
 	assert.equal(pnpm.dependencies['@modelcontextprotocol/server'], '2.4.0');
 	assert.equal(pnpm.devDependencies.tsx, '^4.23.15');
-	assert.equal(pnpm.overrides, undefined, "pnpm's is in pnpm-workspace.yaml");
-	for (const pm of ['npm', 'bun']) assert.equal(JSON.parse(docsPackageJson(base, { pm, versions })).overrides[EMNAPI.name], EMNAPI.version);
-	assert.equal(JSON.parse(docsPackageJson(base, { pm: 'yarn', versions })).resolutions[EMNAPI.name], EMNAPI.version);
+	// No pin on @emnapi/runtime: astro check's converter needs the line it asks for, and crashes on an older one.
+	for (const pm of ['pnpm', 'npm', 'bun', 'yarn']) {
+		const made = JSON.parse(docsPackageJson(base, { pm, versions }));
+		assert.equal(made.overrides, undefined, pm);
+		assert.equal(made.resolutions, undefined, pm);
+	}
 	assert.throws(() => docsPackageJson(base, { pm: 'npm', versions: {} }), /doesn't list/);
-});
-
-test('the emnapi override goes into pnpm-workspace.yaml once, with its comment, beside what init wrote', () => {
-	const init = 'allowBuilds:\n  esbuild: true\n';
-	const once = withEmnapiOverride(init);
-	assert.ok(once.startsWith(init));
-	assert.match(once, /# @astrojs\/check accepts/);
-	assert.match(once, /overrides:\n  '@emnapi\/runtime': 1\.11\.3\n$/);
-	assert.equal(withEmnapiOverride(once), once);
-	assert.match(withEmnapiOverride(''), /^# @astrojs/);
 });
 
 test("launch.json, the closing commands and CLAUDE.md name the site's own package manager", () => {
@@ -316,7 +307,6 @@ test("the docs files: every {{name}} is filled, and CLAUDE.md's top says what a 
 		const vars = docsVars({ title: 'D', pm: 'npm', deploy });
 		const claude = fill(readFileSync(join(dir, 'CLAUDE.top.md'), 'utf8'), vars);
 		assert.match(claude, says);
-		assert.match(claude, /overrides/, 'npm: why the override is in package.json');
 		assert.doesNotMatch(claude + fill(readFileSync(join(dir, 'README.site.md'), 'utf8'), vars), /\{\{/);
 	}
 	assert.throws(() => fill('{{nope}}', {}), /No value/);

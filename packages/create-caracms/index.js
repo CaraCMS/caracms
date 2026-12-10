@@ -34,7 +34,6 @@ import {
 	satisfies,
 	siteTitle,
 	steps,
-	withEmnapiOverride,
 	withStyles,
 } from './lib.js';
 
@@ -253,10 +252,6 @@ const work = {
 		cpSync(join(DOCS_FILES, 'test/site/sample.test.ts'), inSite('test/site/sample.test.ts'));
 
 		writeFileSync(inSite('package.json'), docsPackageJson(readFileSync(inSite('package.json'), 'utf8'), { pm: answers.pm, versions: pins.versions }));
-		if (answers.pm === 'pnpm') {
-			const yaml = inSite('pnpm-workspace.yaml');
-			writeFileSync(yaml, withEmnapiOverride(existsSync(yaml) ? readFileSync(yaml, 'utf8') : ''));
-		}
 		mkdirSync(inSite('.claude'), { recursive: true });
 		writeFileSync(inSite('.claude/launch.json'), launchJson(answers.dir, answers.pm));
 

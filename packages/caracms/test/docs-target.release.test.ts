@@ -92,11 +92,11 @@ for (const pm of ['pnpm', 'npm'] as const) {
 				const yaml = readFileSync(join(site, 'pnpm-workspace.yaml'), 'utf8');
 				assert.match(yaml, /allowBuilds:\n(?:.*\n)*?\s+esbuild: true/);
 				assert.match(yaml, /minimumReleaseAgeExclude:\n(?:.*\n)*?\s+- caracms/);
-				assert.match(yaml, /overrides:\n\s+'@emnapi\/runtime': 1\./);
+				assert.doesNotMatch(yaml, /@emnapi\/runtime/, 'no pin: astro check needs the line it asks for');
 				assert.match(pkg.packageManager, /^pnpm@\d/);
 			} else {
 				assert.ok(!existsSync(join(site, 'pnpm-workspace.yaml')));
-				assert.match(pkg.overrides['@emnapi/runtime'], /^1\./);
+				assert.equal(pkg.overrides, undefined, 'no pin: astro check needs the line it asks for');
 				assert.equal(pkg.packageManager, undefined);
 			}
 			const launch = readFileSync(join(site, '.claude/launch.json'), 'utf8');

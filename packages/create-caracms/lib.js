@@ -325,27 +325,9 @@ export function docsSiteSettings(text, title) {
 }
 
 /**
- * `@astrojs/check` accepts `@emnapi/runtime` 2.0.0-beta as a peer, and that beta crashes `astro check` on Node 26
- * ("this.bridge.deleteEnv is not a function"). Every docs site pins the 1.x line until `@astrojs/check` stops accepting it.
- */
-export const EMNAPI = { name: '@emnapi/runtime', version: '1.11.3' };
-
-/** pnpm-workspace.yaml with the emnapi override added (its own comment), or unchanged if it already has `overrides:`. */
-export function withEmnapiOverride(yaml = '') {
-	if (/^overrides:/m.test(yaml)) return yaml;
-	const block = `# @astrojs/check accepts @emnapi/runtime 2.0.0-beta as a peer, and that beta crashes
-# \`astro check\` on Node 26 ("this.bridge.deleteEnv is not a function"). Pin the 1.x line
-# until @astrojs/check stops accepting the beta.
-overrides:
-  '${EMNAPI.name}': ${EMNAPI.version}
-`;
-	const text = yaml.trimEnd();
-	return text ? `${text}\n\n${block}` : block;
-}
-
-/**
  * A docs site's package.json after init: its scripts, the kit's dependencies and the docs checks, at the versions
- * caracms's own package.json lists, and on npm, yarn and bun the emnapi override (pnpm's is in pnpm-workspace.yaml).
+ * caracms's own package.json lists. No override for `@emnapi/runtime`: `astro check`'s converter now needs the 2.x
+ * line it asks for, and a site pinned to 1.x crashes in it ("convertToTsx is not a function").
  * Written before "What init asked for" installs them: pnpm 12 refuses tsx (esbuild's build script) until init has
  * written allowBuilds.
  * @param {string} text the site's package.json
@@ -370,8 +352,6 @@ export function docsPackageJson(text, { pm, versions }) {
 	delete pkg.scripts.preview;
 	pkg.dependencies = { ...pkg.dependencies, '@modelcontextprotocol/server': need('@modelcontextprotocol/server'), zod: need('zod') };
 	pkg.devDependencies = { ...pkg.devDependencies, '@astrojs/check': need('@astrojs/check'), tsx: need('tsx'), typescript: need('typescript') };
-	if (pm === 'yarn') pkg.resolutions = { ...pkg.resolutions, [EMNAPI.name]: EMNAPI.version };
-	else if (pm === 'npm' || pm === 'bun') pkg.overrides = { ...pkg.overrides, [EMNAPI.name]: EMNAPI.version };
 	const sort = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
 	pkg.dependencies = sort(pkg.dependencies);
 	pkg.devDependencies = sort(pkg.devDependencies);
@@ -425,10 +405,6 @@ export function docsVars({ title, pm, deploy }) {
 		validate: execCommand(pm, 'caracms validate'),
 		check: runScript(pm, 'check'),
 		test: runScript(pm, 'test'),
-		emnapi:
-			pm === 'pnpm'
-				? ''
-				: `\n\`package.json\`'s \`${pm === 'yarn' ? 'resolutions' : 'overrides'}\` pins \`${EMNAPI.name}\` to ${EMNAPI.version}: \`@astrojs/check\` accepts its 2.0 beta, which crashes \`astro check\` on Node 26. Drop it when \`@astrojs/check\` stops accepting the beta.\n`,
 		deploys: deploysText(deploy, pm),
 	};
 }

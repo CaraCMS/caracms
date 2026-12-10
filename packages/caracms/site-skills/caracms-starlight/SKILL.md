@@ -63,7 +63,7 @@ emptied, with caracms installed. The second is `caracms init` and then everythin
 - **Content:** Home, two sample pages in a `guides/` folder with no page of its own, and Site
   Settings' `brand.name` and `pageOrder`. Home has the Ask your AI box.
 - **`package.json`:** the scripts (`dev`, `build`, `check`, `start`, `test`), the dependencies
-  and dev dependencies below, and the `@emnapi/runtime` override in the package manager's form.
+  and dev dependencies below.
 - **Tests:** the kit's, and a sample test (`test/site/sample.test.ts`) that builds the site and
   checks the sample pages on it. Delete or edit it with the samples.
 - **`.claude/launch.json`**, **a `CLAUDE.md` top** above init's block, **`docs/decisions.md`**
@@ -249,11 +249,8 @@ does, in order. Commands run from the site's root (`pnpm caracms …`, or `npx c
    - Dev dependencies: `tsx`, `@astrojs/check`, `typescript`. Dependencies:
      `@modelcontextprotocol/server` and `zod`, which `/mcp` and its tests use. Take their
      versions from the installed caracms's `package.json` (`devDependencies`).
-   - **With `@astrojs/check`, pin `@emnapi/runtime` to 1.11.3.** `@astrojs/check` accepts
-     `@emnapi/runtime` 2.0.0-beta, and that beta crashes `astro check` on Node 26. On pnpm
-     it's `overrides` in `pnpm-workspace.yaml`; on npm and bun, `overrides` in `package.json`;
-     on yarn, `resolutions` in `package.json`. Drop it when `@astrojs/check` stops accepting
-     the beta.
+   - **Don't pin `@emnapi/runtime`.** Older docs sites pinned it to 1.11.3 for a crash that is
+     gone; with the pin, today's `astro check` crashes instead (below).
    - **`.claude/launch.json`** with two entries: the dev server (`pnpm dev`, port 4321), and a
      built one, because search only works on a build: `sh -c "pnpm build && HOST=127.0.0.1
      PORT=4322 CARACMS_CLIENT_IP_HEADER=socket pnpm start"`, port 4322. Use the site's own
@@ -508,16 +505,11 @@ astro.config's), so the pointer is misleading here; it isn't a bug in the site.
   the cms workspace's astro while the site runs its own version. It works; if something
   astro-shaped breaks oddly, suspect this first. `file:` gives one astro but needs a
   reinstall per package change. A site on caracms from npm doesn't have this.
-- **`astro check` crashes on Node 26** ("this.bridge.deleteEnv is not a function") when the
-  package manager picks `@emnapi/runtime` 2.0.0-beta for `@astrojs/check`. Pin it to 1.11.3
-  (step 8 has where it goes for each package manager). pnpm's form, in
-  `pnpm-workspace.yaml`:
-
-  ```yaml
-  overrides:
-    '@emnapi/runtime': 1.11.3
-  ```
-
+- **`astro check` crashes with "convertToTsx is not a function"** on a site that pins
+  `@emnapi/runtime` to 1.x (`overrides` in `pnpm-workspace.yaml` or `package.json`, or yarn's
+  `resolutions`). Docs sites made before caracms 0.25.0 carry that pin, for a Node 26 crash
+  the 2.0 beta once had. The checker's converter now needs the 2.x line it asks for: remove
+  the pin and its comment, then reinstall.
 - **`CARACMS_ALLOW` takes a whole domain as `@example.com`**, not `*@example.com`.
 - **`caracms audit` needs 0.20.1 or later here.** Before it, the audit's renders ran none of
   the site's middleware, so every page failed with `Astro.locals.t is not a function`

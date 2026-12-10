@@ -20,7 +20,7 @@ A docs site on CaraCMS and Starlight. Every page is a CaraCMS page, a JSON file 
 ## Checks
 
 `{{validate}}`, `{{check}}` and `{{test}}`. The tests are the kit's (`test/kit/`, `test/markdown/`) and `test/site/sample.test.ts`, which builds the site and checks the sample pages on it: when the samples are edited or deleted, edit or delete it with them. The build warns that Starlight's `docs` collection is empty (expected: the pages are CaraCMS's) and that a chunk is over 500 kB (expected too).
-{{emnapi}}
+
 ## Deploying
 
 {{deploys}}

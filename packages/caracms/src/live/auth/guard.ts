@@ -18,23 +18,51 @@
  *
  * Which paths count is decided on a normalised path (percent-decoded, lower-cased,
  * repeated slashes collapsed), so `/ADMIN`, `/%61dmin` and `//admin` are guarded too.
- * A path that won't decode is guarded. The let-through is decided on the raw path.
+ * **The path is decoded until it stops changing**, and every form it takes on the way is
+ * looked at: the server does the same before it picks a route, so a path encoded twice
+ * (`/%2561dmin`) reaches the editor's route and must reach this check as the editor's path
+ * too. A path that won't decode, or is still changing after ten decodes, is guarded. The
+ * let-through is decided on the raw path.
  */
 import type { Person } from '../messages.ts';
 import type { Auth, SignedOutReason } from './auth.ts';
 import { addressMismatch, isRead, isSameOrigin } from './request.ts';
 import { cleanNext, LOGIN_PATH, loginHref } from './session.ts';
 
+/** The most times a path is decoded. A real address is encoded once, at most twice. */
+const MAX_DECODES = 10;
+
+const normalise = (path: string) => path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase();
+
+/**
+ * Every form the path takes as it's decoded until it stops changing, each normalised
+ * (backslashes as slashes, repeated slashes collapsed, lower case). Null when it won't
+ * decode at all, or is still changing after `MAX_DECODES`. A path that stops decoding
+ * part-way (a literal `%` came out) ends at the last form that decoded.
+ */
+function decodedViews(rawPathname: string): string[] | null {
+	const views: string[] = [];
+	let path = rawPathname;
+	for (let i = 0; i <= MAX_DECODES; i++) {
+		let decoded: string;
+		try {
+			decoded = decodeURIComponent(path);
+		} catch {
+			return i === 0 ? null : views;
+		}
+		views.push(normalise(decoded));
+		if (decoded === path) return views;
+		path = decoded;
+	}
+	return null;
+}
+
+const isEditorView = (path: string) => path === '/admin' || path.startsWith('/admin/') || path.startsWith('/admin.') || path === '/_caracms' || path.startsWith('/_caracms/');
+
 /** Whether the guard looks at this path at all. */
 export function isGuardedPath(rawPathname: string): boolean {
-	let path: string;
-	try {
-		path = decodeURIComponent(rawPathname);
-	} catch {
-		return true;
-	}
-	path = path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase();
-	return path === '/admin' || path.startsWith('/admin/') || path.startsWith('/admin.') || path === '/_caracms' || path.startsWith('/_caracms/');
+	const views = decodedViews(rawPathname);
+	return views === null || views.some(isEditorView);
 }
 
 const LOGIN_RE = /^\/admin\/login(?:\/[a-z-]+)?\/?$/;
@@ -50,14 +78,7 @@ export function isLetThrough(rawPathname: string, method: string): boolean {
 export const isFormEndpoint = (rawPathname: string): boolean => rawPathname === '/_caracms/form' || rawPathname === '/_caracms/form/';
 
 /** An API path: answered with JSON, never a redirect. */
-const isApi = (rawPathname: string) => !/^\/+admin(?:[/.]|$)/i.test(safeDecode(rawPathname));
-const safeDecode = (s: string) => {
-	try {
-		return decodeURIComponent(s);
-	} catch {
-		return s;
-	}
-};
+const isApi = (rawPathname: string) => !(decodedViews(rawPathname) ?? [normalise(rawPathname)]).some((view) => /^\/admin(?:[/.]|$)/.test(view));
 
 /** The 401 body an API answers with no session. Phase 4's signed-out state reads it. */
 export interface SignedOutBody {

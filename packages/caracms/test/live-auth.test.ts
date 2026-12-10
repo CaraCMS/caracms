@@ -8,6 +8,8 @@ import { resolveSite, type SiteConfig } from '../src/config.ts';
 import { createAuth, type Auth } from '../src/live/auth/auth.ts';
 import { compileAllowList, createWhitelist, PUBLIC_MAIL_DOMAINS } from '../src/live/auth/allow.ts';
 import { guard, isGuardedPath } from '../src/live/auth/guard.ts';
+import { LOGIN_ROUTES } from '../src/live/auth/routes.ts';
+import { EDITOR_ROUTES } from '../src/index.ts';
 import { linkKey, sha256Hex } from '../src/live/auth/links.ts';
 import { handleLogin, type LoginContext } from '../src/live/auth/login.ts';
 import { clientIp, GATED_MARK, isSameOrigin } from '../src/live/auth/request.ts';
@@ -516,6 +518,59 @@ describe('Verify 2: the guard', () => {
 			const result = guard(req, s.auth);
 			assert.equal(result.kind === 'respond' && result.response.status, 401, path);
 		}
+	});
+
+	// The server decodes a path until it stops changing before it picks a route, so the guard must
+	// read a path the same way however many times it was encoded.
+	const encodings: [string, (path: string) => string][] = [
+		['as written', (p) => p],
+		['upper case', (p) => p.toUpperCase()],
+		['one letter encoded', (p) => p.replace(/[a-z]/, (c) => `%${c.charCodeAt(0).toString(16)}`)],
+		['one letter encoded twice', (p) => p.replace(/[a-z]/, (c) => `%25${c.charCodeAt(0).toString(16)}`)],
+		['one letter encoded three times', (p) => p.replace(/[a-z]/, (c) => `%2525${c.charCodeAt(0).toString(16)}`)],
+		['the underscore encoded', (p) => p.replace('_', '%5F')],
+		['the underscore encoded twice', (p) => p.replace('_', '%255F')],
+		['the underscore encoded twice, lower case', (p) => p.replace('_', '%255f')],
+		['every letter encoded twice', (p) => p.replace(/[a-z_]/g, (c) => `%25${c.charCodeAt(0).toString(16)}`)],
+		['a slash encoded', (p) => `/${p.slice(1).replace('/', '%2F')}`],
+		['a slash encoded twice', (p) => `/${p.slice(1).replace('/', '%252F')}`],
+		['a doubled first slash', (p) => `/${p}`],
+		['a doubled first slash, encoded twice', (p) => `/%252F${p.slice(1)}`],
+		['a backslash for a slash, encoded twice', (p) => `/${p.slice(1).replace('/', '%255C')}`],
+	];
+	const editorPaths = [...EDITOR_ROUTES, ...LOGIN_ROUTES].map((route) => route.pattern.replace('[...path]', 'x'));
+
+	test('every editor route, however its path is encoded, gets the guard\'s own answer without a session', async () => {
+		const s = await setup();
+		assert.ok(editorPaths.length >= 22, 'the route lists are read');
+		for (const path of editorPaths) {
+			for (const [name, encode] of encodings) {
+				const sent = encode(path);
+				const label = `${path} (${name}): ${sent}`;
+				assert.equal(isGuardedPath(new URL(`${ORIGIN}${sent}`).pathname), true, label);
+				const result = guard(new Request(`${ORIGIN}${sent}`, { method: 'GET' }), s.auth);
+				// The sign-in pages, exactly as written, are the one thing let through.
+				if (sent === path && path.startsWith('/admin/login')) continue;
+				assert.equal(result.kind, 'respond', label);
+				if (result.kind !== 'respond') continue;
+				if (path.startsWith('/admin')) {
+					assert.equal(result.response.status, 303, label);
+					assert.match(result.response.headers.get('location')!, /^\/admin\/login(\?next=|$)/, label);
+				} else {
+					assert.equal(result.response.status, 401, label);
+					assert.deepEqual(await result.response.json(), { error: "You're signed out. Sign in again to keep editing.", code: 'signed-out', reason: 'signed-out', signIn: '/admin/login' }, label);
+				}
+				// The webhook's POST, exactly as written, goes on to its own signature check.
+				if (sent === path && path === '/_caracms/github') continue;
+				// A write from another site is refused before the session is looked at, encoded or not.
+				const write = guard(new Request(`${ORIGIN}${sent}`, { method: 'POST', headers: { Origin: 'https://other.test' }, body: '{}' }), s.auth);
+				assert.equal(write.kind === 'respond' && write.response.status, 403, label);
+			}
+		}
+	});
+
+	test('a public path keeps its own answer whatever it has in it', () => {
+		for (const path of ['/100%25-off', '/caf%C3%A9', '/a%2Fb', '/about%3Fx', '/administration', '/%2561bout', '/_astro/x.js']) assert.equal(isGuardedPath(new URL(path, ORIGIN).pathname), false, path);
 	});
 
 	test('the sign-in pages, the webhook\'s POST and the public site are let through; nothing else is', () => {

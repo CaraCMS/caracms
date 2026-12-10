@@ -4,6 +4,7 @@
 // Sign in as the page's script does, and land on /admin.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { EDITOR_ROUTES } from '../src/index.ts';
 import { startDevSite, type DevSite } from './helpers/dev-site.ts';
 
 const ENV = {
@@ -64,6 +65,28 @@ describe('sign-in, served in live mode', () => {
 		// The fixture's Site Settings names no logo (and the config can't, M5b Decision 11): the initial on the accent.
 		assert.match(html, /<span class="logo-mono" aria-hidden="true">C<\/span>/);
 		assert.doesNotMatch(html, /<script/);
+	});
+
+	test('every editor route answers as the guard does when its path is encoded more than once', async () => {
+		const twice = (c: string) => `%25${c.charCodeAt(0).toString(16)}`;
+		const encodings: ((path: string) => string)[] = [(p) => p.replace('_', twice('_')), (p) => p.replace(/[a-z]/, twice), (p) => p.replace(/[a-z]/, (c) => `%2525${c.charCodeAt(0).toString(16)}`)];
+		for (const route of EDITOR_ROUTES) {
+			const path = route.pattern.replace('[...path]', 'x');
+			for (const encode of encodings) {
+				const sent = encode(path);
+				if (sent === path) continue;
+				const res = await req(sent);
+				if (path.startsWith('/admin')) {
+					assert.equal(res.status, 303, sent);
+					assert.match(res.headers.get('location') ?? '', /^\/admin\/login(\?next=|$)/, sent);
+				} else {
+					assert.equal(res.status, 401, sent);
+					assert.deepEqual(await res.json(), { error: "You're signed out. Sign in again to keep editing.", code: 'signed-out', reason: 'signed-out', signIn: '/admin/login' }, sent);
+				}
+				const write = await req(sent, { method: 'POST', headers: { Origin: 'https://other.test', 'Content-Type': 'application/json' }, body: '{}' });
+				assert.equal(write.status, 403, sent);
+			}
+		}
 	});
 
 	test('request a link, take it from the log, press Sign in, and land on /admin', async () => {

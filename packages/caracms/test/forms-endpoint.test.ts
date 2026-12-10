@@ -8,6 +8,7 @@ import { resolveSite, type FormConfig } from '../src/config.ts';
 import { BODY_LIMIT, cleanReturn, handleForm, RATE_LIMITED_MESSAGE, STORE_FAILED_MESSAGE, TOO_LARGE_MESSAGE, TOO_LONG_MESSAGE, TURNSTILE_MESSAGE, type FormContext } from '../src/forms/endpoint.ts';
 import { buildNotification, formSettingsFrom, receivedText } from '../src/forms/email.ts';
 import { memoryLimiter, redisLimiter, visitorOf } from '../src/forms/rate-limit.ts';
+import { UPLOADS_AT_ONCE, UPLOADS_BUSY_MESSAGE, uploadSlots } from '../src/forms/uploads.ts';
 import { MemoryBackend, readSubmissionsConfig, storeOver, SUBMISSIONS_MEMORY_IN_PRODUCTION } from '../src/forms/store.ts';
 import { MemoryBackend as MemoryGit } from '../src/live/backend.ts';
 import { createLiveEditor } from '../src/live/editor.ts';
@@ -336,6 +337,75 @@ describe('the rate limit (Acceptance 8)', () => {
 		assert.equal(await limiter.hit('x'), false);
 		assert.equal(await limiter.peek('x'), false);
 		assert.match(lines[0]!, /couldn't reach Redis/);
+	});
+});
+
+describe('large posts at once', () => {
+	/** A large multipart post whose body arrives only when `finish` is called: it is being read until then. */
+	const held = async (ip: string) => {
+		const whole = await multipart(good, [{ name: 'plan.pdf', type: 'application/pdf', bytes: BODY_LIMIT + 1000 }], 'plans', { ...asJson, 'X-Real-IP': ip });
+		const bytes = new Uint8Array(await whole.arrayBuffer());
+		let finish!: () => void;
+		const gate = new Promise<void>((resolve) => (finish = resolve));
+		let pulled = 0;
+		const body = new ReadableStream<Uint8Array>({
+			async pull(controller) {
+				pulled++;
+				await gate;
+				controller.enqueue(bytes);
+				controller.close();
+			},
+		}, { highWaterMark: 0 });
+		const request = new Request(URL_, { method: 'POST', headers: whole.headers, body, duplex: 'half' } as RequestInit);
+		return { request, finish, pulled: () => pulled };
+	};
+	const tick = () => new Promise((r) => setTimeout(r, 10));
+
+	test('one visitor has two being read at most, the site four; the rest are refused unread, and small posts never are', async () => {
+		assert.deepEqual(UPLOADS_AT_ONCE, { perVisitor: 2, overall: 4 });
+		const c = ctx({ limiter: memoryLimiter({ max: 100 }), uploads: uploadSlots() });
+		const a1 = await held('198.51.100.1');
+		const a2 = await held('198.51.100.1');
+		const running = [handleForm(a1.request, c), handleForm(a2.request, c)];
+		await tick();
+
+		const a3 = await held('198.51.100.1');
+		const third = await handleForm(a3.request, c);
+		assert.equal(third.status, 429);
+		assert.equal(((await third.json()) as { error: string }).error, UPLOADS_BUSY_MESSAGE);
+		assert.equal(third.headers.get('retry-after'), '30');
+		assert.equal(a3.pulled(), 0, 'its body was never read');
+
+		// One IPv6 network is one visitor here too.
+		const b1 = await held('2001:db8:1:2::1');
+		const b2 = await held('2001:db8:1:2::2');
+		running.push(handleForm(b1.request, c), handleForm(b2.request, c));
+		await tick();
+		const b3 = await held('2001:db8:1:2::3');
+		assert.equal((await handleForm(b3.request, c)).status, 429);
+
+		// Four are being read: anyone else's large post waits its turn.
+		const other = await held('198.51.100.3');
+		const fifth = await handleForm(other.request, c);
+		assert.equal(fifth.status, 503);
+		assert.equal(((await fifth.json()) as { error: string }).error, UPLOADS_BUSY_MESSAGE);
+		assert.equal(other.pulled(), 0);
+
+		// A post without files is answered as ever, from the same visitor too.
+		assert.equal((await handleForm(encoded(good, { ...asJson, 'X-Real-IP': '198.51.100.1' }), c)).status, 200);
+		assert.equal((await handleForm(encoded(good, { ...asJson, 'X-Real-IP': '198.51.100.3' }), c)).status, 200);
+
+		for (const h of [a1, a2, b1, b2]) h.finish();
+		for (const res of await Promise.all(running)) assert.equal(res.status, 200);
+		assert.equal((await stored()).length, 6);
+
+		// Once they are answered, their places are free again, whatever the answer was.
+		const later = await held('198.51.100.1');
+		const again = handleForm(later.request, c);
+		later.finish();
+		assert.equal((await again).status, 200);
+		const bad = await multipart({ ...good, form: 'nope' }, [{ name: 'plan.pdf', type: 'application/pdf', bytes: BODY_LIMIT + 1000 }], 'plans', { ...asJson, 'X-Real-IP': '198.51.100.3' });
+		for (let i = 0; i < 6; i++) assert.equal((await handleForm(bad.clone(), c)).status, 400, 'a refused post gives its place back');
 	});
 });
 

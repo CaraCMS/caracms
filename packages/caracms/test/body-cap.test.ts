@@ -8,12 +8,14 @@ import { describe, test } from 'node:test';
 import { readCappedText } from '../src/body.ts';
 import { handleCreate, MAX_CREATE_BODY_BYTES } from '../src/editor/server/create.ts';
 import { handleWrite, MAX_BODY_BYTES } from '../src/editor/server/write.ts';
-import { handleGithubWebhook } from '../src/live/webhook.ts';
+import { handleGithubWebhook, MAX_WEBHOOK_BYTES } from '../src/live/webhook.ts';
 
 const MB = 1024 * 1024;
 const CHUNK = 64 * 1024;
 const SECRET = 'webhook-secret-under-test';
-const WEBHOOK_CAP = 25 * MB;
+const WEBHOOK_CAP = MAX_WEBHOOK_BYTES;
+/** A signature of the right shape that matches nothing. */
+const WRONG = `sha256=${'0'.repeat(64)}`;
 
 /**
  * A POST whose body streams `bytes` (zeroes, or `text` as it is) in 64 KB chunks, counting how
@@ -40,12 +42,12 @@ function streaming(url: string, bytes: number | string, headers: Record<string, 
 /** Read no further than the cap and a few chunks past it (the stream's own read-ahead). */
 const nearCap = (pulled: number, cap: number) => assert.ok(pulled <= cap + 4 * CHUNK, `read ${(pulled / MB).toFixed(2)} MB against a ${(cap / MB).toFixed(2)} MB cap`);
 
-describe('finding 10: the webhook reads at most 25 MB', () => {
+describe('finding 10: the webhook reads at most its cap', () => {
 	const sign = (body: string) => `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`;
 	const webhook = (request: Request) => handleGithubWebhook(request, { secret: SECRET, trigger: async () => {} });
 
 	test('a chunked body with no Content-Length over the cap is refused at the cap, not read in full', async () => {
-		const { request, pulled } = streaming('http://site.test/_caracms/github', 40 * MB, { 'x-hub-signature-256': 'sha256=deadbeef' });
+		const { request, pulled } = streaming('http://site.test/_caracms/github', 40 * MB, { 'x-hub-signature-256': WRONG });
 		const res = await webhook(request);
 		assert.equal(res.status, 413);
 		assert.equal(await res.text(), 'Too large.');
@@ -53,15 +55,29 @@ describe('finding 10: the webhook reads at most 25 MB', () => {
 	});
 
 	test('a Content-Length that lies (small, with 40 MB behind it) is refused at the cap too', async () => {
-		const { request, pulled } = streaming('http://site.test/_caracms/github', 40 * MB, { 'x-hub-signature-256': 'sha256=deadbeef', 'content-length': '100' });
+		const { request, pulled } = streaming('http://site.test/_caracms/github', 40 * MB, { 'x-hub-signature-256': WRONG, 'content-length': '100' });
 		assert.equal((await webhook(request)).status, 413);
 		nearCap(pulled(), WEBHOOK_CAP);
 	});
 
 	test('a Content-Length over the cap is refused before the body is read', async () => {
-		const { request, pulled } = streaming('http://site.test/_caracms/github', 40 * MB, { 'x-hub-signature-256': 'sha256=deadbeef', 'content-length': String(40 * MB) });
+		const { request, pulled } = streaming('http://site.test/_caracms/github', 40 * MB, { 'x-hub-signature-256': WRONG, 'content-length': String(40 * MB) });
 		assert.equal((await webhook(request)).status, 413);
 		assert.ok(pulled() <= 2 * CHUNK, `read ${pulled()} bytes`);
+	});
+
+	test('the cap is far under what a server can hold many of at once', () => {
+		assert.ok(MAX_WEBHOOK_BYTES <= MB, `${MAX_WEBHOOK_BYTES} bytes`);
+	});
+
+	test('a post with no signature, or one that is not a signature, is refused before any of its body is read', async () => {
+		for (const headers of [{}, { 'x-hub-signature-256': '' }, { 'x-hub-signature-256': 'sha256=deadbeef' }, { 'x-hub-signature-256': `sha1=${'0'.repeat(40)}` }, { 'x-hub-signature-256': `sha256=${'z'.repeat(64)}` }] as Record<string, string>[]) {
+			const { request, pulled } = streaming('http://site.test/_caracms/github', 40 * MB, headers);
+			const res = await webhook(request);
+			assert.equal(res.status, 401, JSON.stringify(headers));
+			assert.equal(await res.text(), 'Bad signature.');
+			assert.ok(pulled() <= 2 * CHUNK, `read ${pulled()} bytes for ${JSON.stringify(headers)}`);
+		}
 	});
 
 	test('a signed push, chunked or with its length, is checked as before; a bad signature is still 401', async () => {

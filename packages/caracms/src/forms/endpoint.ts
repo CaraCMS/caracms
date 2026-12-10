@@ -12,6 +12,10 @@
  * 1. **The rate limit's peek** for a body that can be large (multipart on a site with a
  *    files field, or a declared length over 256 KB): an IP already at the limit gets the
  *    429 and the body is never read.
+ *    Then **a place among the large posts being read** (uploads.ts): two per visitor and
+ *    four on the server at once; one past either is a 429 or a 503 with `Retry-After`, its
+ *    body never read. The place is held until the reply. A multipart post whose
+ *    `Content-Length` is within 256 KB is read under that cap and takes no place.
  * 2. **The body**, read up to its cap: 256 KB for any body without files; 25 MiB +
  *    256 KB for multipart only when some form has a files field (the config decides,
  *    not the client). A declared `Content-Length` over the cap is refused before a byte
@@ -47,6 +51,7 @@ import { readCapped } from '../editor/server/media/upload.ts';
 import { isProductionBuild } from '../media.ts';
 import { readFormSettings, sendNotification, writeNotification, type FormSettings } from './email.ts';
 import { formLimiter, type FormRateLimiter } from './rate-limit.ts';
+import { processUploadSlots, UPLOADS_BUSY_MESSAGE, UPLOADS_RETRY_AFTER, type UploadSlots } from './uploads.ts';
 import {
 	cleanReturn,
 	FILE_KINDS,
@@ -111,6 +116,8 @@ export interface FormContext {
 	now?: () => Date;
 	log?: (line: string) => void;
 	limiter?: FormRateLimiter;
+	/** The large posts being read at once (default: the process's own). */
+	uploads?: UploadSlots;
 	/** Tests: the store, the settings reader. */
 	store?: SubmissionStore;
 	readSettings?: () => Promise<FormSettings>;
@@ -136,11 +143,12 @@ class BodyTooLarge extends Error {
 	}
 }
 
-async function readFormBody(request: Request, takesFiles: boolean): Promise<FormBody> {
+/** `saysSmall`: the post gave a `Content-Length` within the fields' cap, so it's read under that cap whatever its type. */
+async function readFormBody(request: Request, takesFiles: boolean, saysSmall = false): Promise<FormBody> {
 	const type = (request.headers.get('content-type') ?? '').toLowerCase();
 	const multipart = type.includes('multipart/form-data');
 	const upload = takesFiles && multipart;
-	const read = await readCapped(request, upload ? UPLOAD_BODY_LIMIT : BODY_LIMIT);
+	const read = await readCapped(request, upload && !saysSmall ? UPLOAD_BODY_LIMIT : BODY_LIMIT);
 	if (!read.ok) throw new BodyTooLarge(upload);
 	const raw = read.bytes;
 	const text = () => new TextDecoder().decode(raw);
@@ -333,8 +341,17 @@ export async function verifyTurnstile(input: { token: string; secret: string; ip
 	}
 }
 
-/** Answer one request to `/_caracms/form`. */
+/** Answer one request to `/_caracms/form`. A large post's place among those being read is given back with the reply. */
 export async function handleForm(request: Request, ctx: FormContext): Promise<Response> {
+	const place: { release?: () => void } = {};
+	try {
+		return await answerForm(request, ctx, place);
+	} finally {
+		place.release?.();
+	}
+}
+
+async function answerForm(request: Request, ctx: FormContext, place: { release?: () => void }): Promise<Response> {
 	const env = ctx.env ?? process.env;
 	const log = ctx.log ?? ((line: string) => console.error(line));
 	const now = ctx.now ?? (() => new Date());
@@ -369,9 +386,21 @@ export async function handleForm(request: Request, ctx: FormContext): Promise<Re
 		return reply(429, { error: RATE_LIMITED_MESSAGE });
 	}
 
+	// A post that can be large takes a place among those being read, or is refused unread.
+	const saysSmall = Number.isFinite(declared) && declared >= 0 && declared <= BODY_LIMIT;
+	if (takesFiles && multipart && !saysSmall) {
+		const entered = (ctx.uploads ?? processUploadSlots()).enter(ip);
+		if (typeof entered === 'string') {
+			await request.body?.cancel().catch(() => {});
+			log(`[caracms] forms: refused a large post unread: ${entered === 'visitor' ? 'that visitor has' : 'the server has'} as many being read as it takes at once.`);
+			return reply(entered === 'visitor' ? 429 : 503, { error: UPLOADS_BUSY_MESSAGE }, { 'Retry-After': String(UPLOADS_RETRY_AFTER) });
+		}
+		place.release = entered;
+	}
+
 	let body: FormBody;
 	try {
-		body = await readFormBody(request, takesFiles);
+		body = await readFormBody(request, takesFiles, saysSmall);
 	} catch (error) {
 		if (error instanceof BodyTooLarge) {
 			log(`[caracms] forms: refused a body over its cap (${error.upload ? 'attachments' : 'fields'}).`);

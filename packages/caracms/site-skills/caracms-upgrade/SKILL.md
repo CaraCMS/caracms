@@ -67,6 +67,28 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### 0.26.0
+
+- **Breaks:** nothing. A site with no tab icon uploaded in Site Settings is unchanged.
+- **Run:** move the site's own icon links (`<link rel="icon" …>`, in the page component or the
+  layout) inside `<Head>`, each with `slot="icon"` or together in one `<Fragment slot="icon">`:
+
+      <Head document={document} collection={collection} preview={preview} listPage={listPage}>
+        <link slot="icon" rel="icon" href="/favicon.svg" />
+      </Head>
+
+  `<Head>` now writes the tab icon uploaded in Site Settings (Brand → Tab icon) as the page's
+  icon, and the slot is what shows until one is uploaded. Links left outside `<Head>` sit beside
+  the uploaded one, and the browser picks between them. Where the layout holds the links and
+  `<Head>` arrives through a slot of the layout, pass them on from the page component instead. A
+  site with no icon links of its own has nothing to move.
+- **Shows:** on a site with a tab icon uploaded, every public page's tab shows it (before, only
+  the editor's and the sign-in page's did). The link is a 192-pixel PNG from the site's media;
+  an SVG is passed through. Without the media variables there's no link, and the slot shows.
+  The field's help in Site Settings now says where the icon shows.
+- **Worth knowing:** a logo with no tab icon still sets the editor's tab only. The public site
+  takes the tab icon alone, so a wide logo never replaces a site's own favicon.
+
 ### 0.25.0
 
 - **Breaks:** Astro older than 7.4.7 is outside the range caracms works with, and so is

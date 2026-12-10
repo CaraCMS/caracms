@@ -2,7 +2,7 @@
  * The submissions store (M6 Decision 7): one JSON object per submission, its files
  * beside it, behind one interface with three backends.
  *
- * - **Production** (`NODE_ENV=production`): the site's own submissions bucket,
+ * - **Production** (a built site, or `NODE_ENV=production`): the site's own submissions bucket,
  *   `SUBMISSIONS_S3_BUCKET` with `SUBMISSIONS_S3_ACCESS_KEY_ID` and
  *   `SUBMISSIONS_S3_SECRET_ACCESS_KEY`, at the media bucket's `S3_ENDPOINT` and
  *   `S3_REGION`. A **second** bucket: imgproxy holds the media bucket's keys and never
@@ -38,6 +38,7 @@ import { AwsClient } from 'aws4fetch';
 import { cloudForms } from '../live/mode.ts';
 import { bakedServices, CLOUD_KEY_MISSING_PROBLEM, servicesEnv, type Services } from '../live/services.ts';
 import { cloudStore } from './cloud-store.ts';
+import { isProductionBuild } from '../production.ts';
 import { isSubmissionId, shownFileName, type FormFieldValue } from './rules.ts';
 
 type Env = Record<string, string | undefined>;
@@ -498,8 +499,8 @@ export type SubmissionsConfig =
 
 const list = (names: readonly string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-/** Whether this is a production server, for the store: `NODE_ENV=production` (Decision 7). */
-export const isProductionEnv = (env: Env): boolean => env['NODE_ENV'] === 'production';
+/** Whether this is a production server, for the store: a built site always (the build decides, as it does live mode), else `NODE_ENV=production` (Decision 7). */
+export const isProductionEnv = (env: Env): boolean => isProductionBuild() || env['NODE_ENV'] === 'production';
 
 /** Decision 7's rule, from the environment. Read on each call (cheap). */
 export function readSubmissionsConfig(root: string, env: Env = process.env, production = isProductionEnv(env), services: Services | null = bakedServices()): SubmissionsConfig {

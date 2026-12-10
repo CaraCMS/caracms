@@ -6,11 +6,12 @@
  * through it.
  *
  * It only sends. **Whether to send is the caller's**: both send only on a production
- * server (`NODE_ENV=production`) and log everywhere else, so no test from a laptop
+ * server (a built site, or `NODE_ENV=production`: `sendsEmail`) and log everywhere else, so no test from a laptop
  * reaches anyone's inbox. It never throws: an unset key or sender, Resend's refusal
  * or a timeout all come back as a result with a sentence.
  */
 import { bakedServices, servicesEnv } from './live/services.ts';
+import { isProductionBuild } from './production.ts';
 
 export const RESEND_URL = 'https://api.resend.com/emails';
 export const SEND_TIMEOUT_MS = 10_000;
@@ -25,8 +26,13 @@ export interface Email {
 	replyTo?: string;
 }
 
-/** Whether this process sends email at all: only a production server does. */
-export const sendsEmail = (env: Record<string, string | undefined>): boolean => env['NODE_ENV'] === 'production';
+/**
+ * Whether this process sends email at all: only a production server does. A built site is one
+ * whatever `NODE_ENV` says (the build decides, as it does live mode), so a server started with
+ * `NODE_ENV=staging` still emails a sign-in link and never writes it to its log. Under
+ * `astro dev` and in plain Node, `NODE_ENV=production` says so.
+ */
+export const sendsEmail = (env: Record<string, string | undefined>): boolean => isProductionBuild() || env['NODE_ENV'] === 'production';
 
 export async function sendEmail(
 	email: Email,

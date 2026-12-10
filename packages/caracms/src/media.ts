@@ -37,6 +37,7 @@ import { CLOUD_NO_MEDIA, heldCloudSettings, type CloudConnection } from './live/
 import { CLOUD_AND_MEDIA_PROBLEM, OWN_MEDIA_VARIABLES, readCloudUrl } from './live/mode.ts';
 import { bakedServices, CLOUD_KEY_MISSING_PROBLEM, servicesEnv, type Services } from './live/services.ts';
 import { renderMedia, type RenderImage } from './media-value.ts';
+import { isProductionBuild } from './production.ts';
 
 /** The srcset width ladder every fluid image draws from (Decision 2). 1920 at the top: imgproxy doesn't upscale. */
 export const IMAGE_WIDTHS: readonly number[] = [160, 320, 480, 640, 960, 1280, 1920];
@@ -73,12 +74,7 @@ export type MediaConfig =
 	/** `missing` names the variables that aren't set; `problems` are sentences for anything else wrong. */
 	| { kind: 'unset'; missing: string[]; problems: string[] };
 
-declare const __CARACMS_PRODUCTION__: boolean | undefined;
-
-/** True in the build and the built server (the integration's define), false under `astro dev` and in plain Node. */
-export function isProductionBuild(): boolean {
-	return typeof __CARACMS_PRODUCTION__ === 'boolean' ? __CARACMS_PRODUCTION__ : false;
-}
+export { isProductionBuild };
 
 type Env = Record<string, string | undefined>;
 const HEX = /^(?:[0-9a-fA-F]{2})+$/;

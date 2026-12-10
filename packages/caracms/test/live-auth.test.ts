@@ -12,6 +12,9 @@ import { LOGIN_ROUTES } from '../src/live/auth/routes.ts';
 import { EDITOR_ROUTES } from '../src/index.ts';
 import { linkKey, sha256Hex } from '../src/live/auth/links.ts';
 import { handleLogin, type LoginContext } from '../src/live/auth/login.ts';
+import { deliverLink } from '../src/live/auth/email.ts';
+import { sendsEmail } from '../src/email.ts';
+import { readSubmissionsConfig } from '../src/forms/store.ts';
 import { clientIp, GATED_MARK, isSameOrigin } from '../src/live/auth/request.ts';
 import { cleanNext, sessionCookieFor, sessionCookieName, signSession, verifySession } from '../src/live/auth/session.ts';
 import { MemoryBackend } from '../src/live/backend.ts';
@@ -810,3 +813,48 @@ describe('Decision 15: the whitelist\'s failure cases and public domains', () =>
 	});
 });
 
+
+describe('a built server is a production server, whatever NODE_ENV says', () => {
+	const g = globalThis as Record<string, unknown>;
+	const built = async <T>(run: () => T | Promise<T>): Promise<T> => {
+		const saved = g.__CARACMS_PRODUCTION__;
+		g.__CARACMS_PRODUCTION__ = true;
+		try {
+			return await run();
+		} finally {
+			if (saved === undefined) delete g.__CARACMS_PRODUCTION__;
+			else g.__CARACMS_PRODUCTION__ = saved;
+		}
+	};
+	const LINK = 'https://site.test/admin/login/confirm?token=' + 'a'.repeat(43);
+
+	test('it never writes a sign-in link to its log: the link is emailed, or not sent', async () => {
+		for (const NODE_ENV of ['staging', 'development', undefined, 'production']) {
+			const lines: string[] = [];
+			const sent: string[] = [];
+			const env = { ...(NODE_ENV ? { NODE_ENV } : {}), RESEND_API_KEY: 're_test', FORMS_FROM: 'site@example.com' };
+			const fetchStub = (async (url: RequestInfo | URL) => (sent.push(String(url)), Response.json({ id: 'x' }))) as typeof fetch;
+			const how = await built(() => deliverLink({ to: 'aoife@example.org', link: LINK, siteName: 'The site', env, log: (l) => lines.push(l), fetch: fetchStub }));
+			assert.equal(how, 'sent', String(NODE_ENV));
+			assert.equal(sent.length, 1);
+			assert.ok(!lines.join('\n').includes('token='), lines.join('\n'));
+			// With no way to send it, it fails rather than falling back to the log.
+			const none = await built(() => deliverLink({ to: 'aoife@example.org', link: LINK, siteName: 'The site', env: NODE_ENV ? { NODE_ENV } : {}, log: (l) => lines.push(l), fetch: fetchStub }));
+			assert.equal(none, 'failed', String(NODE_ENV));
+			assert.ok(!lines.join('\n').includes('token='), lines.join('\n'));
+		}
+	});
+
+	test('and keeps submissions where a production server does, never in a folder on its own disk', async () => {
+		assert.equal(await built(() => sendsEmail({ NODE_ENV: 'staging' })), true);
+		assert.notEqual((await built(() => readSubmissionsConfig('/site', { NODE_ENV: 'staging' }))).kind, 'folder');
+	});
+
+	test('under astro dev and in plain Node, NODE_ENV decides as before', async () => {
+		const lines: string[] = [];
+		assert.equal(await deliverLink({ to: 'aoife@example.org', link: LINK, siteName: 'The site', env: { NODE_ENV: 'development' }, log: (l) => lines.push(l) }), 'logged');
+		assert.ok(lines.join('\n').includes(LINK));
+		assert.equal(sendsEmail({ NODE_ENV: 'production' }), true);
+		assert.equal(readSubmissionsConfig('/site', {}).kind, 'folder');
+	});
+});

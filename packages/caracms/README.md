@@ -560,7 +560,7 @@ from the cloud, unchanged.
   sent later.
 - **Sign-in links** come from `no-reply@accounts.caracms.com`, in the same words as before.
 
-**On a laptop**, or anywhere that isn't a production server (`NODE_ENV=production`),
+**On a laptop**, or anywhere that isn't a production server (a built site is always one; under `astro dev`, `NODE_ENV=production` makes it one),
 nothing goes to the cloud, even with the key: submissions are kept in
 `.caracms/submissions/` and both emails are written to the server log, so a test enquiry
 never reaches a client's inbox.

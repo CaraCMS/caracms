@@ -14,6 +14,7 @@ import type { Person } from '../messages.ts';
 import type { RedisClient } from '../redis.ts';
 import { createWhitelist, type Whitelist } from './allow.ts';
 import { deliverLink, type Delivery } from './email.ts';
+import { sendsEmail } from '../../email.ts';
 import { issueKey, verifyKey } from './keys.ts';
 import { createLinkStore, createRateLimits, type LinkStore, type RateLimits } from './links.ts';
 import {
@@ -181,7 +182,7 @@ export function createAuth(options: AuthOptions): Auth {
 		sendLink(email, next, requestOrigin) {
 			const work = (async (): Promise<Delivery | 'not-sent'> => {
 				try {
-					const emailing = options.env['NODE_ENV'] === 'production';
+					const emailing = sendsEmail(options.env);
 					const origin = options.siteOrigin ?? (emailing ? null : requestOrigin);
 					if (!origin) {
 						log("no sign-in link sent: the site's public address isn't known (set SITE_URL, when the site is built and when it runs).");

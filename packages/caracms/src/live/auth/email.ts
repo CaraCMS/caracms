@@ -2,7 +2,7 @@
  * The sign-in link email, and the one place that decides whether it's emailed or
  * logged (M4 Decision 14; the template's `server/login-email.mjs`).
  *
- * **Only when `NODE_ENV` is `production`** is it sent, through Resend
+ * **Only on a production server** (a built site, or `NODE_ENV=production`) is it sent, through Resend
  * (`RESEND_API_KEY`) from `FORMS_FROM`. Everywhere else the link is printed to the
  * server log and nothing is sent, so no test from a laptop reaches anyone's inbox.
  * The email names the site by its brand name. The link carries only the token.

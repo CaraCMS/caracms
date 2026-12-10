@@ -39,8 +39,8 @@ export function publicOrigin(astroSite: URL | undefined, env: Record<string, str
 export function authFor(site: ResolvedSite, settings: LiveSettings, astroSite?: URL): Promise<Auth> {
 	const g = globalThis as Shared;
 	g[SHARED] ??= liveRuntime(site, settings)
-		.then((rt) =>
-			createAuth({
+		.then(async (rt) => {
+			const auth = createAuth({
 				secret: settings.secret,
 				agency: settings.allow,
 				backup: settings.backup,
@@ -53,8 +53,11 @@ export function authFor(site: ResolvedSite, settings: LiveSettings, astroSite?: 
 				env: process.env,
 				now: rt.now,
 				privateSite: site.visibility === 'private',
-			}),
-		)
+			});
+			// The sessions signed out before this start, before the first request is checked.
+			await auth.ready;
+			return auth;
+		})
 		.catch((error: unknown) => {
 			delete g[SHARED];
 			throw error;

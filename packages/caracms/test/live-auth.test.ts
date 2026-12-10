@@ -16,7 +16,7 @@ import { deliverLink } from '../src/live/auth/email.ts';
 import { sendsEmail } from '../src/email.ts';
 import { readSubmissionsConfig } from '../src/forms/store.ts';
 import { clientIp, GATED_MARK, isSameOrigin } from '../src/live/auth/request.ts';
-import { cleanNext, sessionCookieFor, sessionCookieName, signSession, verifySession } from '../src/live/auth/session.ts';
+import { cleanNext, SESSION_LIFE_S, sessionCookieFor, sessionCookieName, signSession, verifySession } from '../src/live/auth/session.ts';
 import { MemoryBackend } from '../src/live/backend.ts';
 import { Tracker } from '../src/live/github.ts';
 import { DEFAULT_TIMINGS } from '../src/live/timings.ts';
@@ -420,7 +420,66 @@ describe('Verify 1: links, pages, the whitelist, next and the backup account', (
 		assert.equal(sessionCookieName(true), '__Host-caracms_session');
 		const prod = createAuth({ secret: SECRET, agency: ['a@b.test'], backup: null, secure: true, redis: s.rt.redis, readSettings: () => null, siteName: 'X', siteOrigin: null, env: {}, now: () => s.clock.t, log: () => {} });
 		assert.match(prod.startSession({ kind: 'link', email: 'a@b.test' }), /^__Host-caracms_session=[^;]+; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure$/);
-		assert.equal(signSession({ v: 1, kind: 'link', email: 'x@y.z', renewed: 0, expires: 1 }, SECRET).split('.').length, 2);
+		assert.equal(signSession({ v: 1, kind: 'link', email: 'x@y.z', sid: 'a'.repeat(22), started: 0, renewed: 0, expires: 1 }, SECRET).split('.').length, 2);
+	});
+
+	test('signing out ends that session everywhere: a copy of its cookie, renewed or not, no longer works', async () => {
+		const s = await setup();
+		const name = s.auth.cookieName;
+		const cookie = s.auth.startSession({ kind: 'link', email: 'aoife@example.org' }).split(';')[0]!;
+		const other = s.auth.startSession({ kind: 'link', email: 'aoife@example.org' }).split(';')[0]!;
+		s.clock.t += 2 * 3600_000;
+		const renewed = s.auth.identify(cookie);
+		assert.ok(renewed.state === 'in' && renewed.renew);
+		const copy = `${name}=${(renewed.state === 'in' && renewed.renew!.split(';')[0]!.split('=')[1])!}`;
+		assert.equal(s.auth.identify(copy).state, 'in');
+
+		const signout = await handleLogin(new Request(`${ORIGIN}/admin/login/signout`, { method: 'POST', headers: { Origin: ORIGIN, cookie } }), s.ctx);
+		assert.equal(signout.status, 303);
+		assert.equal(s.auth.identify(cookie).state, 'out', 'the cookie that signed out');
+		assert.equal(s.auth.identify(copy).state, 'out', 'and its renewed copy');
+		assert.equal(s.auth.identifyReader(cookie).state, 'out');
+		assert.equal(guard(get('/_caracms/status', cookie), s.auth).kind, 'respond');
+		assert.equal(s.auth.identify(other).state, 'in', "the same person's other browser stays signed in");
+
+		// It is kept in Redis for as long as the session could have lasted, so a restart doesn't bring it back.
+		const keys = await s.rt.redis.scan('caracms:auth:ended:*');
+		assert.equal(keys.length, 1);
+		const left = await s.rt.redis.pttl(keys[0]!);
+		assert.ok(left > 29 * 24 * 3600_000 && left <= SESSION_LIFE_S * 1000, String(left));
+		assert.ok(!keys[0]!.includes('aoife'));
+		const restarted = createAuth({ secret: SECRET, agency: ['walker@example.com'], backup: null, secure: false, redis: s.rt.redis, readSettings: () => s.rt.git.read('content/site-settings.json'), siteName: 'X', siteOrigin: null, env: {}, now: () => s.clock.t, log: () => {} });
+		await restarted.ready;
+		assert.equal(restarted.identify(copy).state, 'out');
+		assert.equal(restarted.identify(other).state, 'in');
+
+		// Signing out with no session, or a cookie that isn't one, is still just signing out.
+		assert.equal((await handleLogin(new Request(`${ORIGIN}/admin/login/signout`, { method: 'POST', headers: { Origin: ORIGIN, cookie: `${name}=nonsense` } }), s.ctx)).status, 303);
+		assert.equal((await s.rt.redis.scan('caracms:auth:ended:*')).length, 1);
+	});
+
+	test('a session lasts 90 days from sign-in at most, however often it is used', async () => {
+		const s = await setup();
+		const name = s.auth.cookieName;
+		let cookie = s.auth.startSession({ kind: 'link', email: 'aoife@example.org' }).split(';')[0]!;
+		const started = s.clock.t;
+		for (let day = 20; day <= 80; day += 20) {
+			s.clock.t = started + day * 24 * 3600_000;
+			const who = s.auth.identify(cookie);
+			assert.ok(who.state === 'in' && who.renew, `day ${day}`);
+			cookie = `${name}=${(who.state === 'in' && who.renew!.split(';')[0]!.split('=')[1])!}`;
+		}
+		s.clock.t = started + 90 * 24 * 3600_000 - 60_000;
+		assert.equal(s.auth.identify(cookie).state, 'in', 'the last minute of day 90');
+		s.clock.t += 120_000;
+		assert.equal(s.auth.identify(cookie).state, 'out', 'day 90 has passed, though it was renewed ten days ago');
+	});
+
+	test('a session from before sessions could be ended is not one: that person signs in again', async () => {
+		const s = await setup();
+		const old = signSession({ v: 1, kind: 'link', email: 'aoife@example.org', renewed: s.clock.t, expires: s.clock.t + 1e9 } as never, SECRET);
+		assert.equal(verifySession(old, SECRET, s.clock.t), null);
+		assert.equal(s.auth.identify(`${s.auth.cookieName}=${old}`).state, 'out');
 	});
 
 	test('sign out clears the cookie; the phone note says who is signed in', async () => {

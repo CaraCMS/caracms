@@ -11,6 +11,12 @@
  * `__Host-` prefix, so no other host can plant one. Changing `CARACMS_SECRET` signs
  * everyone out.
  *
+ * **Each session has an id and the time it began**, kept through every renewal. The id
+ * is what signing out ends (auth.ts keeps the ended ids, in Redis, until the session
+ * could no longer be alive), so a copy of the cookie stops working with the original.
+ * The start caps its life: **90 days from sign-in at most**, however often it's used.
+ * A cookie without them (signed before they existed) isn't a session.
+ *
  * Two kinds:
  * - `link`: an address that spent a link. **The whitelist is checked again on every
  *   request** (guard.ts), so removing an address signs that person out on their next one.
@@ -18,12 +24,14 @@
  *   in with (an HMAC under the secret, never the password), so **changing the password
  *   signs backup sessions out**.
  */
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Person } from '../messages.ts';
 
 export const LOGIN_PATH = '/admin/login';
 export const DEFAULT_NEXT = '/admin';
 export const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
+/** The longest a session lives from sign-in, renewed or not. */
+export const SESSION_LIFE_S = 90 * 24 * 60 * 60;
 /** Renew the cookie once it's this old, so it stays 30 days from last use. */
 export const SESSION_RENEW_MS = 60 * 60 * 1000;
 /** Shorter means no backup sign-in, and no link to it. */
@@ -32,9 +40,10 @@ export const BACKUP_MIN_PASSWORD = 24;
 /** The cookie's name: `__Host-` prefixed when it's `Secure` (production). */
 export const sessionCookieName = (secure: boolean) => (secure ? '__Host-caracms_session' : 'caracms_session');
 
+/** `sid`: the session's id, the same through every renewal. `started`: when it was signed in. */
 export type SessionPayload =
-	| { v: 1; kind: 'link'; email: string; renewed: number; expires: number }
-	| { v: 1; kind: 'backup'; user: string; fingerprint: string; renewed: number; expires: number };
+	| { v: 1; kind: 'link'; email: string; sid: string; started: number; renewed: number; expires: number }
+	| { v: 1; kind: 'backup'; user: string; fingerprint: string; sid: string; started: number; renewed: number; expires: number };
 
 const macKey = (secret: string) => createHmac('sha256', secret).update('caracms session v1').digest();
 
@@ -67,6 +76,7 @@ export function verifySession(value: string | undefined | null, secret: string, 
 	}
 	const p = payload as Partial<SessionPayload> & Record<string, unknown>;
 	if (!p || p.v !== 1 || typeof p.expires !== 'number' || typeof p.renewed !== 'number' || !(p.expires > now)) return null;
+	if (typeof p.sid !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(p.sid) || typeof p.started !== 'number' || !(p.started + SESSION_LIFE_S * 1000 > now)) return null;
 	if (p.kind === 'link' && typeof p.email === 'string') return p as SessionPayload;
 	if (p.kind === 'backup' && typeof p.user === 'string' && typeof p.fingerprint === 'string') return p as SessionPayload;
 	return null;
@@ -77,7 +87,12 @@ export function freshPayload(
 	identity: { kind: 'link'; email: string } | { kind: 'backup'; user: string; fingerprint: string },
 	now: number,
 ): SessionPayload {
-	return { v: 1, ...identity, renewed: now, expires: now + SESSION_MAX_AGE_S * 1000 } as SessionPayload;
+	return { v: 1, ...identity, sid: randomBytes(16).toString('base64url'), started: now, renewed: now, expires: now + SESSION_MAX_AGE_S * 1000 } as SessionPayload;
+}
+
+/** The same session, used again at `now`: 30 more days, but never past 90 from when it began. */
+export function renewedPayload(payload: SessionPayload, now: number): SessionPayload {
+	return { ...payload, renewed: now, expires: Math.min(now + SESSION_MAX_AGE_S * 1000, payload.started + SESSION_LIFE_S * 1000) };
 }
 
 export interface CookieOptions {

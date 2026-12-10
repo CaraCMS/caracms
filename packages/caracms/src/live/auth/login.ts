@@ -27,7 +27,7 @@
  *   the site: `next` may then be any page on it, a reader with nowhere asked for lands on
  *   Home, and the form says "Sign in to <site name>". A reader on an editor page gets
  *   `readerResponse` (403) from the guard.
- *   POST /admin/login/signout        Clears the cookie; 303 to `?signedout=1`, or
+ *   POST /admin/login/signout        Ends the session (every copy of its cookie) and clears the cookie; 303 to `?signedout=1`, or
  *        `{ ok, location }` to a JSON request.
  *   GET  /admin/login/signed-in?next=
  *        After signing in on a narrow window (M2 Decision 8): signed in, open the
@@ -200,6 +200,8 @@ export async function handleLogin(request: Request, ctx: LoginContext): Promise<
 		if (pathname === SIGNOUT_PATH) {
 			if (method !== 'POST') return notAllowed('POST');
 			if (!isSameOrigin(request)) return wantsJson ? json(403, { error: mismatch() ?? 'Sign out from the editor.', reason: 'cross-origin' }) : crossOrigin();
+			// The session ends for every copy of its cookie, not just this browser's.
+			await auth.endSession(request.headers.get('cookie'));
 			const location = loginHref({ signedout: '1' });
 			return wantsJson ? json(200, { ok: true, location }, auth.clearCookie()) : redirect(location, auth.clearCookie());
 		}

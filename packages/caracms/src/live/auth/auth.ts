@@ -23,8 +23,9 @@ import {
 	clearedSessionCookie,
 	freshPayload,
 	readCookie,
+	renewedPayload,
 	safeEqual,
-	SESSION_MAX_AGE_S,
+	SESSION_LIFE_S,
 	SESSION_RENEW_MS,
 	sessionCookie,
 	sessionCookieName,
@@ -102,6 +103,14 @@ export interface Auth {
 	/** The Set-Cookie value for a new session. */
 	startSession(identity: { kind: 'link'; email: string } | { kind: 'backup' }): string;
 	clearCookie(): string;
+	/**
+	 * Sign out: end the session this cookie belongs to, so no copy of it works again, renewed
+	 * or not. Kept in Redis until the session could no longer be alive. Never throws; a
+	 * cookie that isn't a session ends nothing.
+	 */
+	endSession(cookieHeader: string | null): Promise<void>;
+	/** The sessions ended before this process started have been read from Redis. Never rejects. */
+	readonly ready: Promise<void>;
 	/** Issue and deliver a link, after the response. Never throws. */
 	sendLink(email: string, next: string, requestOrigin: string): Promise<Delivery | 'not-sent'>;
 	/** Links being sent right now (tests wait on them). */
@@ -119,12 +128,23 @@ export function createAuth(options: AuthOptions): Auth {
 	const cookieName = sessionCookieName(options.secure);
 	const sending = new Set<Promise<unknown>>();
 	const cookieFor = (payload: SessionPayload) => sessionCookie(signSession(payload, options.secret), { secure: options.secure });
-	const renewOf = (payload: SessionPayload) => (now() - payload.renewed > SESSION_RENEW_MS ? cookieFor({ ...payload, renewed: now(), expires: now() + SESSION_MAX_AGE_S * 1000 }) : null);
+	const renewOf = (payload: SessionPayload) => (now() - payload.renewed > SESSION_RENEW_MS ? cookieFor(renewedPayload(payload, now())) : null);
+
+	// Sessions that were signed out: their ids, in memory so a request is checked without a
+	// round trip, and in Redis (each until its session's 90 days are up) so a restart keeps them.
+	const ENDED = 'caracms:auth:ended:';
+	const ended = new Set<string>();
+	const ready = options.redis
+		.scan(`${ENDED}*`)
+		.then((keys) => {
+			for (const key of keys) ended.add(key.slice(ENDED.length));
+		})
+		.catch((error: unknown) => log(`could not read the signed-out sessions from Redis: ${error instanceof Error ? error.message : String(error)}`));
 
 	/** The cookie's person, with `onList` deciding whether a link session's address still counts. */
 	const fromCookie = (cookieHeader: string | null, onList: (email: string) => boolean): Identity => {
 		const payload = verifySession(readCookie(cookieHeader, cookieName), options.secret, now());
-		if (!payload) return { state: 'out', reason: 'signed-out' };
+		if (!payload || ended.has(payload.sid)) return { state: 'out', reason: 'signed-out' };
 		let person: Person;
 		if (payload.kind === 'link') {
 			if (!onList(payload.email)) return { state: 'out', reason: 'removed' };
@@ -179,6 +199,17 @@ export function createAuth(options: AuthOptions): Auth {
 			return cookieFor(freshPayload({ kind: 'backup', user: backup.user, fingerprint: backup.fingerprint }, now()));
 		},
 		clearCookie: () => clearedSessionCookie({ secure: options.secure }),
+		ready,
+		async endSession(cookieHeader) {
+			const payload = verifySession(readCookie(cookieHeader, cookieName), options.secret, now());
+			if (!payload) return;
+			ended.add(payload.sid);
+			try {
+				await options.redis.set(`${ENDED}${payload.sid}`, '1', { px: Math.max(1, payload.started + SESSION_LIFE_S * 1000 - now()) });
+			} catch (error) {
+				log(`a signed-out session could not be recorded in Redis, so a restart would forget it: ${error instanceof Error ? error.message : String(error)}`);
+			}
+		},
 		sendLink(email, next, requestOrigin) {
 			const work = (async (): Promise<Delivery | 'not-sent'> => {
 				try {

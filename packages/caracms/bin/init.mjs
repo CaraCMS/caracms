@@ -32,7 +32,7 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CLOUD_URL, OWN_MEDIA_NAMES, parseDotenv, REPLACED_NAMES } from './media.mjs';
+import { cloudUrlProblem, DEFAULT_CLOUD_URL, OWN_MEDIA_NAMES, parseDotenv, REPLACED_NAMES } from './media.mjs';
 import { skillNames, skillsPlan } from './skills.mjs';
 
 export { skillNames };
@@ -517,6 +517,9 @@ export async function keyCheck(root, { env = process.env, fetch: fetchImpl = fet
 	const key = get('CARACMS_CLOUD_KEY');
 	if (!key) return "CaraCMS Cloud key: none here (CARACMS_CLOUD_KEY in the environment or .env). Make one in app.caracms.com, a labelled key per laptop or environment, and put this laptop's in .env (never committed); then run `caracms init --cloud` again to check it.";
 	const url = (get('CARACMS_CLOUD_URL')?.value ?? DEFAULT_CLOUD_URL).replace(/\/+$/, '');
+	// The key is only sent to an address it may go to.
+	const urlProblem = cloudUrlProblem(url);
+	if (urlProblem) return `CaraCMS Cloud key (from ${key.from}): not checked. ${urlProblem}`;
 	let res;
 	let answer;
 	try {

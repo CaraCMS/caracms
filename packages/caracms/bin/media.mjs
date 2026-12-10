@@ -544,8 +544,27 @@ export function readCloudEnv(env, cwd, services = null) {
 	const key = services === 'standalone' ? '' : get('CARACMS_CLOUD_KEY').trim();
 	if (!key) return null;
 	const url = (get('CARACMS_CLOUD_URL').trim() || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
-	if (services === 'cloud') return { key, url, own: [], ignored: REPLACED_NAMES.filter((name) => get(name)) };
-	return { key, url, own: OWN_MEDIA_NAMES.filter((name) => get(name)), ignored: [] };
+	// `urlProblem`: the address isn't one the key may be sent to; the caller says so and sends nothing.
+	const urlProblem = cloudUrlProblem(url);
+	if (services === 'cloud') return { key, url, urlProblem, own: [], ignored: REPLACED_NAMES.filter((name) => get(name)) };
+	return { key, url, urlProblem, own: OWN_MEDIA_NAMES.filter((name) => get(name)), ignored: [] };
+}
+
+/**
+ * What's wrong with a cloud address, or null: the site's key is sent there, so it must be
+ * https:// (http:// on localhost only). The running site's rule and sentence
+ * (src/live/mode.ts `readCloudUrl`, `CLOUD_URL_PROBLEM`; a test keeps the two equal).
+ */
+export function cloudUrlProblem(raw) {
+	let url = null;
+	try {
+		url = new URL(raw);
+	} catch {
+		/* a problem, below */
+	}
+	const local = url && (url.hostname === 'localhost' || url.hostname.endsWith('.localhost') || url.hostname === '127.0.0.1' || url.hostname === '[::1]');
+	if (url && (url.protocol === 'https:' || (url.protocol === 'http:' && local))) return null;
+	return `CARACMS_CLOUD_URL must be the cloud's https:// address (http:// works for localhost only; got "${raw}"). Leave it unset for CaraCMS Cloud itself.`;
 }
 
 /** The line naming what a cloud or standalone site ignores: src/live/services.ts `ignoredMessage` without a group, word for word (a test keeps the two equal; this file can't import the TypeScript). */
@@ -776,6 +795,10 @@ export async function run(argv, io = {}) {
 		say(CLOUD_KEY_MISSING);
 		return 1;
 	}
+	if (cloud?.urlProblem) {
+		say(cloud.urlProblem);
+		return 1;
+	}
 	if (services === 'standalone' && envReader(env, cwd)('CARACMS_CLOUD_KEY').trim()) say(ignoredLine(['CARACMS_CLOUD_KEY'], services));
 	if (cloud?.ignored.length) say(ignoredLine(cloud.ignored, services));
 	if (cloud && cloud.own.length > 0) {
@@ -917,6 +940,10 @@ const metaSide = (v) => (v != null && /^\d+$/.test(v) && Number(v) > 0 ? Number(
 
 async function push({ env, cwd, out, say }) {
 	const cloud = readCloudEnv(env, cwd);
+	if (cloud?.urlProblem) {
+		say(cloud.urlProblem);
+		return 1;
+	}
 	const { values: creds, missing } = readS3Env(env, cwd);
 	if (!cloud || missing.length > 0) {
 		const need = [...(cloud ? [] : ['CARACMS_CLOUD_KEY']), ...missing];

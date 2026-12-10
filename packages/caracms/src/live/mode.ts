@@ -279,7 +279,7 @@ export function readMode(env: Env = process.env, production = env.NODE_ENV === '
 	const deployHook = get('CARACMS_DEPLOY_HOOK_URL');
 	if (deployHook) {
 		if (get('CARACMS_RAILWAY_TOKEN')) problems.push(BOTH_REDEPLOYERS_PROBLEM);
-		if (!/^https?:\/\//i.test(deployHook)) problems.push('CARACMS_DEPLOY_HOOK_URL must be the hook\'s https:// address.');
+		if (!/^https:\/\//i.test(deployHook)) problems.push('CARACMS_DEPLOY_HOOK_URL must be the hook\'s https:// address.');
 	}
 
 	const token = get('CARACMS_RAILWAY_TOKEN');

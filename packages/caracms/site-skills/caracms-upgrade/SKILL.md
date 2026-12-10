@@ -67,6 +67,61 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### 0.25.0
+
+- **Breaks:** Astro older than 7.4.7 is outside the range caracms works with, and so is
+  `@astrojs/node` older than 11.1.12. Move both in the same commit as the bump:
+  `astro@^7.4.7` and `@astrojs/node@^11.1.12` (or newer).
+- **Breaks:** `CARACMS_SECRET` shorter than 32 characters: `/admin` answers 503 and says so.
+  Check the length on the host before deploying; `caracms init` now prints a fresh one to
+  copy (`openssl rand -base64 48` does too). Changing it signs everyone out, which this
+  release does anyway.
+- **Breaks:** `CARACMS_PRELAUNCH` set to anything but `user:password` (a name, a colon, a
+  password) stops `caracms start` with a sentence. Before, such a value was read as "no
+  password" and the site ran open: a site that fails to start on this was open.
+- **Breaks:** `CARACMS_DEPLOY_HOOK_URL` must be an `https://` address, and so must
+  `CARACMS_CLOUD_URL` where a site sets it (plain http on localhost is still fine): the key and
+  the hook are never sent in the clear.
+- **Breaks:** a built site is a production server whatever `NODE_ENV` says. A site that ran its
+  build with `NODE_ENV` set to something else (a staging server) had sign-in links written to
+  its log and submissions kept in a folder on its disk; it now emails the links, or says it
+  can't, and needs the production submissions store (the bucket or the cloud key) like any
+  other. Under `astro dev`, nothing changes.
+- **Breaks:** in redirects and link fields, an address with a backslash or a control character
+  is no longer valid: a redirect written that way is dropped, and a link field holding one is
+  a validation error. Rare; search `content/` for a backslash in an address if unsure.
+- **Run:** nothing beyond the steps. Everyone signs in again once after the deploy: a session
+  from an older caracms isn't one any more.
+- **Shows:** nothing new in the editor. Signing out now ends that session everywhere, not just
+  in that browser, and a session ends 90 days after sign-in however often it's used (still 30
+  days unused).
+- **Worth knowing:** `caracms start` adds response headers a site used to set by hand: on every
+  response `X-Content-Type-Options: nosniff` and `Referrer-Policy:
+  strict-origin-when-cross-origin`; on `/admin` and `/_caracms/` a rule that only the site's own
+  pages may frame them; and over https (the proxy's `X-Forwarded-Proto`)
+  `Strict-Transport-Security: max-age=31536000`, this host only. A header the site sets itself,
+  in middleware or a route, stays as the site set it, so a site with its own can leave them or
+  remove them. A browser remembers Strict-Transport-Security for the year: a site that must
+  still answer on plain http sets `CARACMS_SECURITY_HEADERS=no-hsts`; `off` adds none; any
+  other value stops the start.
+- **Worth knowing:** the limits count an IPv6 /64 as one visitor (forms, sign-in links, the
+  backup sign-in). Ten wrong pre-launch passwords from one visitor in ten minutes and theirs
+  aren't checked again until the ten minutes are up.
+- **Worth knowing:** a form with a files field takes two large posts per visitor and four per
+  server at once; past that it answers 429 or 503 with `Retry-After`, and the form's own
+  message asks the visitor to try again. The GitHub webhook reads at most 1 MB and refuses an
+  unsigned post unread; a push bigger than that is picked up by the once-a-minute check.
+- **Worth knowing:** without the pre-launch password (or a private site's sign-in), an address
+  under `/admin`, `/_caracms/` or `/_astro/` with nothing behind it gets a bare 404, not the
+  site's own 404 page.
+- **Worth knowing:** form notification emails quote a multi-line answer with `> ` at the start
+  of each line, so nothing a visitor typed reads as a line of the email's own.
+- **Worth knowing:** set the backup sign-in (`CARACMS_BACKUP_USER`, `CARACMS_BACKUP_PASSWORD`)
+  on every site: link requests are limited per address whoever asks, so it's how an editor
+  gets in when theirs are used up. On a site with its own imgproxy, leave
+  `IMGPROXY_SANITIZE_SVG` on (its default); the Railway file `caracms init --railway` writes
+  now states it.
+
 ### 0.24.0
 
 - **Breaks:** nothing. A site that doesn't set `visibility` is public, as before, and its pages,

@@ -351,7 +351,8 @@ export function pageBesideFolder(clientDir, views) {
 export function redirectAddress(value) {
 	if (typeof value !== 'string') return null;
 	const v = value.trim();
-	if (!/^\/(?!\/)[^\s?#]*$/.test(v)) return null;
+	// No backslash (a browser reads one as a slash, so `/\\host` is another site) and no control character.
+	if (!/^\/(?![/\\])[^\s?#\\\x00-\x1f\x7f]*$/.test(v)) return null;
 	const trimmed = v.replace(/\/+$/, '');
 	return trimmed === '' ? '/' : trimmed;
 }

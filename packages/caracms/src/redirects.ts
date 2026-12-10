@@ -33,7 +33,8 @@ export interface Redirect {
 export function redirectAddress(value: unknown): string | null {
 	if (typeof value !== 'string') return null;
 	const v = value.trim();
-	if (!/^\/(?!\/)[^\s?#]*$/.test(v)) return null;
+	// No backslash (a browser reads one as a slash, so `/\\host` is another site) and no control character.
+	if (!/^\/(?![/\\])[^\s?#\\\x00-\x1f\x7f]*$/.test(v)) return null;
 	return normaliseAddress(v);
 }
 

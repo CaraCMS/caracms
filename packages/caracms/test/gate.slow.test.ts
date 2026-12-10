@@ -985,8 +985,10 @@ describe('caracms start: a page beside a folder, and Site Settings\' redirects (
 	});
 
 	test("the gate reads redirects as the package does (src/redirects.ts)", () => {
-		const raw = [{ from: '/a/', to: '/b' }, { from: 'a', to: '/b' }, { from: '/c', to: '/c' }, { from: '/A', to: '/d' }, { from: '/a', to: '/e' }, null, { from: '/e', to: 'https://x.test' }, { from: '/caf\u00e9', to: '/f' }, { from: ' /g ', to: '/h//' }];
+		const raw = [{ from: '/a/', to: '/b' }, { from: 'a', to: '/b' }, { from: '/c', to: '/c' }, { from: '/A', to: '/d' }, { from: '/a', to: '/e' }, null, { from: '/e', to: 'https://x.test' }, { from: '/caf\u00e9', to: '/f' }, { from: ' /g ', to: '/h//' }, { from: '/i', to: '/\\other.test' }, { from: '/j\\k', to: '/l' }, { from: '/m', to: '/n\u0001' }, { from: '/o', to: '/p\u007f' }];
 		assert.deepEqual(gateParseRedirects(raw), parseRedirects(raw));
+		// An address with a backslash or a control character is no address: a browser reads `/\\host` as another site.
+		assert.deepEqual(parseRedirects(raw).map((r) => r.from).filter((from) => ['/i', '/j\\k', '/m', '/o'].includes(from)), []);
 		assert.deepEqual(gateParseRedirects('nope'), parseRedirects('nope'));
 		const list = parseRedirects(raw);
 		for (const path of ['/a', '/a/', '/A', '/caf%C3%A9', '/caf%C3%A9/', '/cafe', '/%E0%A4%A', '/g', '/', '/nope']) {

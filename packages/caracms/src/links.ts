@@ -14,7 +14,8 @@
  * and renders as plain text (Decision 15).
  */
 
-const RELATIVE_PATH = /^\/(?!\/)\S*$/;
+/** A path on this site. No backslash (a browser reads one as a slash, so `/\\host` is another site) and no control character. */
+const RELATIVE_PATH = /^\/(?![/\\])[^\s\\\x00-\x1f\x7f]*$/;
 const ABSOLUTE_URL = /^https?:\/\/\S+$/;
 const MAILTO = /^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TEL = /^tel:\+?[0-9][0-9\s().-]*$/;

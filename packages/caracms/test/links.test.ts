@@ -25,6 +25,11 @@ describe('validateLink', () => {
 	const fails = [
 		'contact',
 		'//evil.test',
+		// A browser reads a backslash in a path as a slash, so these would leave the site.
+		'/\\other.test',
+		'/a\\b',
+		'/a\u0000b',
+		'/a\u007fb',
 		'www.example.com',
 		'ftp://example.com',
 		'javascript:alert(1)',

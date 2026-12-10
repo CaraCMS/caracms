@@ -93,8 +93,20 @@ export function secretNote(secret = newSecret()) {
 	return `CARACMS_SECRET must be at least 32 random characters. Here is a new one, made just now and stored nowhere, for a site that has none yet (set it on the host, never in the repo; changing a live site's signs everyone out):\n  CARACMS_SECRET=${secret}`;
 }
 
-/** What init adds to a site's package.json (Decisions 7 and 11). */
-export const VERSIONS = { node: '^11.1.12', railway: '^3.16.0' };
+/**
+ * What init adds to a site's package.json (Decisions 7 and 11). The Node adapter follows the
+ * site's Astro: its 11.2 line needs Astro 7.5, so a site on an older Astro gets the 11.1 line
+ * (`node`), which npm can install beside it, and a site on 7.5 or newer gets `nodeOnAstro75`.
+ */
+export const VERSIONS = { node: '~11.1.12', nodeOnAstro75: '^11.2.0', railway: '^3.16.0' };
+
+/** The adapter range for a site whose Astro is `astro`: the version installed, or the range its package.json asks for (read as its lowest version). */
+export function nodeAdapterFor(astro) {
+	const m = /(\d+)\.(\d+)\.(\d+)/.exec(astro ?? '');
+	if (!m) return VERSIONS.node;
+	const [major, minor] = [Number(m[1]), Number(m[2])];
+	return major > 7 || (major === 7 && minor >= 5) ? VERSIONS.nodeOnAstro75 : VERSIONS.node;
+}
 
 export const MARK_START = '<!-- caracms:start -->';
 export const MARK_END = '<!-- caracms:end -->';
@@ -602,7 +614,7 @@ function changesOf(site, { railway = false, mode = null, field = null, pnpmVersi
 	{
 		const pkg = structuredClone(site.pkg);
 		pkg.dependencies ??= {};
-		if (!site.deps['@astrojs/node']) pkg.dependencies = withKey(pkg.dependencies, '@astrojs/node', VERSIONS.node);
+		if (!site.deps['@astrojs/node']) pkg.dependencies = withKey(pkg.dependencies, '@astrojs/node', nodeAdapterFor(installedAstro(root) ?? site.deps.astro));
 		// Decision 3: a site pins the exact version. An existing entry (on the trial, the tarball) is left alone.
 		if (!site.deps.caracms) pkg.dependencies = withKey(pkg.dependencies, 'caracms', ownPackage.version);
 		if (makeRailway && !site.deps.railway) pkg.devDependencies = withKey(pkg.devDependencies ?? {}, 'railway', VERSIONS.railway);

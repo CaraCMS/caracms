@@ -10,7 +10,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { claudeBlock, HOST_VARIABLES, hostVariablesText, MARK_END, MARK_START, MODE_LINES, NO_PNPM_VERSION_NOTE, plan, pnpmVersionOf, run, secretNote, skillNames, VERSIONS, WAY_BACK, withoutSkillsApproval, withPnpmSettings, withServices } from '../bin/init.mjs';
+import { nodeAdapterFor, claudeBlock, HOST_VARIABLES, hostVariablesText, MARK_END, MARK_START, MODE_LINES, NO_PNPM_VERSION_NOTE, plan, pnpmVersionOf, run, secretNote, skillNames, VERSIONS, WAY_BACK, withoutSkillsApproval, withPnpmSettings, withServices } from '../bin/init.mjs';
 import { REPLACED_NAMES } from '../bin/media.mjs';
 import { STAMP as SKILLS_STAMP, skillsWarning } from '../bin/skills.mjs';
 import { bin } from './helpers/cli-site.ts';
@@ -210,7 +210,7 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		// The diffs: package.json's start and dependencies, astro.config's imports and keys, a whole new file.
 		assert.match(dry.out, /--- a\/package\.json\n\+\+\+ b\/package\.json\n/);
 		assert.match(dry.out, /-    "start": "node server\.mjs",\n\+    "start": "caracms start",/);
-		assert.match(dry.out, /\+    "@astrojs\/node": "\^11\.1\.12",/);
+		assert.match(dry.out, /\+    "@astrojs\/node": "~11\.1\.12",/);
 		assert.match(dry.out, /\+    "caracms": "\d+\.\d+\.\d+",/);
 		assert.match(dry.out, /\+    "railway": "\^3\.16\.0",/);
 		assert.match(dry.out, /\+import node from '@astrojs\/node';\n\+import caracms from 'caracms';\n\+import site from '\.\/caracms\.config\.ts';/);
@@ -549,6 +549,17 @@ describe('blockers (Decision 9, Acceptance 6–7)', () => {
 		assert.match(problems[0]!, /^This isn't a git repository: init only runs in one/);
 		assert.ok(problems.some((p) => /robots\.txt\.ts/.test(p)));
 		assert.equal(problems.length, 2, problems.join('\n'));
+	});
+
+	test("the adapter init adds is one the site's Astro can be installed beside", async () => {
+		// The adapter's 11.2 line needs Astro 7.5: an older Astro gets the 11.1 line.
+		for (const astro of ['7.4.7', '7.4.14', '^7.4.7', '~7.4.9', undefined, 'latest']) assert.equal(nodeAdapterFor(astro), VERSIONS.node, String(astro));
+		for (const astro of ['7.5.0', '^7.5.0', '7.6.1', '^8.0.0']) assert.equal(nodeAdapterFor(astro), VERSIONS.nodeOnAstro75, astro);
+		assert.match(VERSIONS.node, /^~11\.1\./);
+		const older = makeSite('astro-74', { 'package.json': pkg({ dependencies: { astro: '7.4.14' } }) });
+		await init(older, true);
+		assert.equal(JSON.parse(older.read('package.json')).dependencies['@astrojs/node'], VERSIONS.node);
+		// (The Astro installed wins over the range asked for: these sites sit beside this package's own.)
 	});
 
 	test('no Astro at all; an Astro outside the peer range', async () => {

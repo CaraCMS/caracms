@@ -510,7 +510,7 @@ function ReadersSection({ readOnly }: { readOnly: boolean }) {
 const BRAND_IMAGE = mediaField({ only: 'image' });
 const BRAND_SLOTS = [
 	{ key: 'logo', label: 'Logo', help: null, empty: 'None yet: the editor shows its own plain mark.' },
-	{ key: 'icon', label: 'Tab icon', help: 'Square works best.', empty: 'None yet: the tab uses the logo.' },
+	{ key: 'icon', label: 'Tab icon', help: 'Shows in the browser tab, on the site and in the editor. Square works best.', empty: 'None yet: the tab uses the logo.' },
 ] as const;
 
 /**

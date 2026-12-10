@@ -1,12 +1,16 @@
 ---
 /**
  * The page's head (M6 Decisions 15 and 16): the site's page component puts it in its
- * `<head>`, as it does `<Fonts />`, and keeps its own icon links:
+ * `<head>`, as it does `<Fonts />`, with its own icon links inside, in the `icon` slot:
  *
- *   <Head document={document} collection={collection} preview={preview} listPage={listPage} />
+ *   <Head document={document} collection={collection} preview={preview} listPage={listPage}>
+ *     <link slot="icon" rel="icon" href="/favicon.svg" />
+ *   </Head>
  *
- * It writes `<title>`, the description, the canonical link, `og:` and `twitter:` tags
- * and the Google tag (the rules: ../head.ts). Site Settings is read from the file the
+ * It writes `<title>`, the description, the canonical link, `og:` and `twitter:` tags,
+ * the tab icon and the Google tag (the rules: ../head.ts). The tab icon is the one
+ * uploaded in Site Settings, so the person who sets it there sees it on the site as well
+ * as in the editor; the `icon` slot is what the site shows until one is uploaded. Site Settings is read from the file the
  * build or the preview renders from (read.ts → renderSourceOf), so a preview shows the
  * drafts' defaults and a build the deployed ones. The Google tag never goes into a
  * preview or a dev build; the canonical link and `og:url` only with `SITE_URL`.
@@ -63,4 +67,5 @@ const head = headOf({
 {head.image?.width && <meta property="og:image:width" content={String(head.image.width)} />}
 {head.image?.height && <meta property="og:image:height" content={String(head.image.height)} />}
 <meta name="twitter:card" content={head.twitterCard} />
+{head.icon ? <link rel="icon" href={head.icon} /> : <slot name="icon" />}
 {head.googleTag && <Fragment set:html={googleTagSnippet(head.googleTag)} />}

@@ -133,6 +133,11 @@ no `<Head>` is passed (a slot or an optional prop), so a document page has one o
 Its markup, classes, CSS imports and scripts stay as they are. Set `<html data-preview>`
 from `preview`.
 
+**The tab icon.** `<Head>` writes the tab icon uploaded in Site Settings. Put the site's
+own icon links inside it, each with `slot="icon"` (or in one `<Fragment slot="icon">`):
+they're what the site shows until an icon is uploaded. Left outside `<Head>`, they'd sit
+beside the uploaded one and the browser would pick between them.
+
 **Keep the old title format.** `<Head>` titles a page `<document title> · <brand name>`.
 If the old titles used another separator (`About | CaraCMS`), set the config's
 `titleSeparator: ' | '` (spaces included; see `caracms-blocks` → The page component), not a

@@ -16,6 +16,25 @@ const settings = (extra: Record<string, unknown> = {}) => JSON.stringify({ title
 const page = (title: string, seo?: Record<string, unknown>): PageDocument => ({ title, blocks: [], ...(seo ? { seo } : {}) }) as PageDocument;
 const input = (patch: Partial<HeadInput>): HeadInput => ({ document: page('About'), settingsText: settings(), path: '/about', siteUrl: 'https://site.test', media, tagAllowed: true, ...patch });
 
+describe('the tab icon', () => {
+	const icon = { key: 'uploads/1e/icon.png', w: 512, h: 512 };
+	test("Site Settings' tab icon: a signed PNG that fits 192 × 192", () => {
+		const url = headOf(input({ settingsText: settings({ brand: { name: 'CaraCMS', icon } }) })).icon!;
+		assert.match(url, /\/rs:fit:192:192\/.*\/plain\/.*uploads\/1e\/icon\.png@png$/);
+	});
+	test('an SVG passes through unresized', () => {
+		const url = headOf(input({ settingsText: settings({ brand: { name: 'CaraCMS', icon: { ...icon, key: 'uploads/1e/icon.svg' } } }) })).icon!;
+		assert.match(url, /\/plain\/.*uploads\/1e\/icon\.svg$/);
+		assert.doesNotMatch(url, /rs:/);
+	});
+	test("none set, only a logo, no Site Settings, or no media set up: none, so the site's own links stand", () => {
+		assert.equal(headOf(input({})).icon, null);
+		assert.equal(headOf(input({ settingsText: settings({ brand: { name: 'CaraCMS', logo: icon } }) })).icon, null);
+		assert.equal(headOf(input({ settingsText: null })).icon, null);
+		assert.equal(headOf(input({ settingsText: settings({ brand: { name: 'CaraCMS', icon } }), media: { kind: 'unset', missing: [], problems: [] } })).icon, null);
+	});
+});
+
 describe('the title (Acceptance 29)', () => {
 	test('no seo: <document title> · <brand name>', () => assert.equal(headOf(input({})).title, 'About · CaraCMS'));
 	test("a page's seo.title is used as written", () => assert.equal(headOf(input({ document: page('About', { title: 'About the studio' }) })).title, 'About the studio'));

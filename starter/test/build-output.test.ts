@@ -260,6 +260,10 @@ describe('the built demo', async () => {
 		assert.match(readHtml('/about'), /<meta name="description" content="A small design studio in the hills, making brands, websites and print that hold together at every size\.">/, "Site Settings' default");
 	});
 
+	test("no tab icon in Site Settings: the page keeps the site's own icon links", () => {
+		assert.match(readHtml('/contact'), /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg"><link rel="icon" href="\/favicon\.ico">/);
+	});
+
 	test('M6 Acceptance 31: the share image is a signed 1200 × 630 rs:fill (Site Settings\' default, with no focal point)', () => {
 		const { CARACMS_MEDIA_URL: origin, IMGPROXY_KEY: key, IMGPROXY_SALT: salt } = FAKE_MEDIA_ENV;
 		const tag = /<meta property="og:image" content="([^"]+)">/.exec(readHtml('/contact'))![1]!.replaceAll('&amp;', '&');

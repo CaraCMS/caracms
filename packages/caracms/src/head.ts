@@ -11,6 +11,9 @@
  *   in a preview.
  * - **The share image** is a signed imgproxy `rs:fill` at 1200 × 630 with the focal
  *   point's gravity (M5b's builder). No media set up: no `og:image`.
+ * - **The tab icon** is Site Settings' `brand.icon`, the one the editor's own tab shows: a
+ *   signed PNG that fits 192 × 192 (an SVG or a GIF passes through). None set, or no media
+ *   set up: no icon here, and `Head.astro` writes the site's own icon links instead.
  * - **The Google tag** is an ID, never a script: `GTM-…` loads Tag Manager, `G-…` loads
  *   gtag.js, anything else nothing. Only in a production build, never in a preview.
  */
@@ -48,10 +51,12 @@ export interface Head {
 	noindex: boolean;
 	image: { url: string; width?: number; height?: number } | null;
 	twitterCard: 'summary_large_image' | 'summary';
+	/** Site Settings' tab icon as a URL; null when there's none, and the site's own icon links stand. */
+	icon: string | null;
 	googleTag: { kind: 'gtm' | 'gtag'; id: string } | null;
 }
 
-function settingsOf(text: string | null): { brandName: string; seo: Seo; googleTag: string } {
+function settingsOf(text: string | null): { brandName: string; iconKey: string | null; seo: Seo; googleTag: string } {
 	let raw: Record<string, unknown> = {};
 	try {
 		const parsed = text ? (JSON.parse(text) as unknown) : null;
@@ -59,7 +64,8 @@ function settingsOf(text: string | null): { brandName: string; seo: Seo; googleT
 	} catch {
 		/* a broken Site Settings file: no defaults */
 	}
-	return { brandName: parseSettingsBrand(raw.brand).name, seo: parseSeo(raw.seo), googleTag: parseGoogleTag(raw.googleTag) };
+	const brand = parseSettingsBrand(raw.brand);
+	return { brandName: brand.name, iconKey: brand.icon?.key ?? null, seo: parseSeo(raw.seo), googleTag: parseGoogleTag(raw.googleTag) };
 }
 
 /** The share image's URL: `rs:fill` 1200 × 630, the focal point's gravity. An SVG or a GIF passes through. */
@@ -67,6 +73,18 @@ export function shareImage(image: SeoImage, media: MediaConfig): Head['image'] {
 	if (media.kind !== 'ready') return null;
 	const url = imageUrl(media.settings, image.key, { width: SHARE_IMAGE.width, height: SHARE_IMAGE.height, resize: 'fill', focal: image.focal ?? null });
 	return isResizable(image.key) ? { url, width: SHARE_IMAGE.width, height: SHARE_IMAGE.height } : { url };
+}
+
+/** The tab icon's side in pixels: sharp in a tab on any screen, and enough for a phone's shortcut. */
+export const TAB_ICON_SIZE = 192;
+
+/**
+ * The tab icon's URL. A PNG, not the WebP other pictures are served in: not every browser
+ * shows a WebP in its tab. An SVG or a GIF passes through.
+ */
+export function tabIcon(key: string, media: MediaConfig): string | null {
+	if (media.kind !== 'ready') return null;
+	return imageUrl(media.settings, key, { width: TAB_ICON_SIZE, height: TAB_ICON_SIZE, resize: 'fit', format: 'png' });
 }
 
 /** `/about/` → `/about`; `/` stays. */
@@ -94,6 +112,7 @@ export function headOf(input: HeadInput): Head {
 		noindex: hidden,
 		image,
 		twitterCard: image ? 'summary_large_image' : 'summary',
+		icon: settings.iconKey ? tabIcon(settings.iconKey, input.media) : null,
 		googleTag: kind ? { kind, id: settings.googleTag } : null,
 	};
 }

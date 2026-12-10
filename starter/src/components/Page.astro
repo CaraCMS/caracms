@@ -62,9 +62,12 @@ const post = collection === 'journal' && document.kind !== 'shared' ? await post
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<Head document={document} collection={collection} preview={preview} listPage={listPage} />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
+		<Head document={document} collection={collection} preview={preview} listPage={listPage}>
+			<Fragment slot="icon">
+				<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+				<link rel="icon" href="/favicon.ico" />
+			</Fragment>
+		</Head>
 		<Fonts />
 	</head>
 	<body>

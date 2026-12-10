@@ -174,13 +174,64 @@ export function cleanRealmName(name) {
 /** The pre-launch value with surrounding whitespace and newlines dropped (as `SITE_URL` is trimmed), or '' when it isn't a string. */
 const trimPrelaunch = (value) => (typeof value === 'string' ? value.trim() : '');
 
-/** `user:password`, split at the first colon, after trimming the whole value. Null (the site is public) unless both are there. */
+/** `user:password`, split at the first colon, after trimming the whole value. Null unless both are there. */
 export function parsePrelaunch(raw) {
 	const value = trimPrelaunch(raw);
 	if (value === '') return null;
 	const colon = value.indexOf(':');
 	if (colon <= 0 || colon === value.length - 1) return null;
 	return { user: value.slice(0, colon) };
+}
+
+/**
+ * What's wrong with `CARACMS_PRELAUNCH`, or null: unset or empty is fine (no password), and so
+ * is `user:password`. Anything else is someone who meant to set a password, so the server
+ * says so and doesn't start, rather than serving the site with none. The value isn't repeated.
+ */
+export function prelaunchProblem(raw) {
+	if (trimPrelaunch(raw) === '' || parsePrelaunch(raw)) return null;
+	return "CARACMS_PRELAUNCH is set, but it isn't `user:password` (a name, a colon, then the password), so the site would have no password. Set it as `user:password`, or unset it to serve the site without one.";
+}
+
+/** Wrong pre-launch passwords one visitor may send in a window before the gate stops checking theirs. */
+export const PRELAUNCH_ATTEMPTS = { max: 10, windowMs: 10 * 60 * 1000 };
+
+/** Who a limit counts an address as: an IPv6 address is its /64 (one line or server has the whole of it), anything else is itself. */
+export function visitorOf(ip) {
+	return isIP(ip) === 6 ? `${(ipv6ToBigInt(ip.split('%')[0]) >> 64n).toString(16)}/64` : ip;
+}
+
+/**
+ * The count of wrong passwords per visitor, in this process's memory: a window starts with a
+ * visitor's first wrong one and isn't extended. `over` only looks; `wrong` counts one.
+ * @param {{ now?: () => number, max?: number, windowMs?: number }} [options]
+ */
+export function passwordAttempts({ now = Date.now, max = PRELAUNCH_ATTEMPTS.max, windowMs = PRELAUNCH_ATTEMPTS.windowMs } = {}) {
+	/** @type {Map<string, { count: number, until: number }>} */
+	const counts = new Map();
+	const KEPT = 5000;
+	const live = (visitor) => {
+		const held = counts.get(visitor);
+		if (held && held.until <= now()) counts.delete(visitor);
+		return counts.get(visitor);
+	};
+	return {
+		over: (ip) => (live(visitorOf(ip))?.count ?? 0) >= max,
+		wrong(ip) {
+			const visitor = visitorOf(ip);
+			const held = live(visitor);
+			if (held) held.count++;
+			else counts.set(visitor, { count: 1, until: now() + windowMs });
+			if (counts.size > KEPT) {
+				for (const [k, v] of counts) if (v.until <= now()) counts.delete(k);
+				// Still too many: the oldest go first (a Map keeps the order they were added in).
+				for (const k of counts.keys()) {
+					if (counts.size <= KEPT) break;
+					counts.delete(k);
+				}
+			}
+		},
+	};
 }
 
 /**
@@ -574,7 +625,10 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 	if (!CLIENT_IP_SOURCES.includes(clientIpSource)) throw new Error(`createGate: clientIpSource must be one of ${CLIENT_IP_SOURCES.join(', ')}.`);
 	let warnedMissing = false;
 	const site = parseSiteUrl(siteUrl);
+	const badPassword = prelaunchProblem(prelaunch);
+	if (badPassword) throw new Error(`createGate: ${badPassword}`);
 	const password = parsePrelaunch(prelaunch) ? sha256(Buffer.from(trimPrelaunch(prelaunch), 'utf8')) : null;
+	const attempts = passwordAttempts();
 	const realm = `${cleanRealmName(brandName) || NEUTRAL_REALM_NAME} (not launched yet)`;
 
 	const robotsIndexable = site ? `User-agent: *\nDisallow: /admin\nDisallow: /_caracms/\nSitemap: ${site.origin}/sitemap.xml\n` : '';
@@ -588,15 +642,16 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 	// Only a public site is ever indexable; an unlisted or private one says noindex on every host.
 	const isIndexableHost = (req) => visibility === 'public' && !!site && site.indexable && isOwnHost(req);
 
-	const hasPassword = (req) => {
+	/** The password a request sent, as bytes, or null when it sent none. */
+	const sentPassword = (req) => {
 		const header = req.headers.authorization;
-		if (typeof header !== 'string') return false;
+		if (typeof header !== 'string') return null;
 		const match = /^\s*basic\s+(\S+)\s*$/i.exec(header);
-		if (!match) return false;
-		// Hashing both sides first gives equal lengths, so the comparison is constant-time
-		// whatever was sent.
-		return timingSafeEqual(sha256(Buffer.from(match[1], 'base64')), password);
+		return match ? Buffer.from(match[1], 'base64') : null;
 	};
+	// Hashing both sides first gives equal lengths, so the comparison is constant-time
+	// whatever was sent.
+	const isPassword = (sent) => timingSafeEqual(sha256(sent), password);
 
 	const gate = (req, res) => {
 		// 0. The visitor's IP, before anything can answer.
@@ -631,7 +686,19 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 		const guarded = isGuarded(views);
 
 		// 2. The password.
-		if (password && !isPasswordExempt(views) && !hasPassword(req)) {
+		// A visitor past the limit on wrong passwords isn't checked again until their window ends,
+		// right or wrong, so the answers say nothing about a guess. One who sends none is still asked.
+		const sent = password && !isPasswordExempt(views) ? sentPassword(req) : null;
+		if (sent && attempts.over(ip)) {
+			plain(res, 429, 'Too many wrong passwords from here. Try again in a few minutes.\n', {
+				[ROBOTS_HEADER]: guarded ? NOINDEX_NOFOLLOW : NOINDEX,
+				'Retry-After': String(Math.ceil(PRELAUNCH_ATTEMPTS.windowMs / 1000)),
+			});
+			return;
+		}
+		const passed = sent ? isPassword(sent) : false;
+		if (sent && !passed) attempts.wrong(ip);
+		if (password && !isPasswordExempt(views) && !passed) {
 			const body = "This site isn't launched yet.\n";
 			res.writeHead(401, {
 				'WWW-Authenticate': `Basic realm="${realm}"`,

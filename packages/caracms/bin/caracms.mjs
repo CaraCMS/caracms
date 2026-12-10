@@ -19,7 +19,7 @@
 // once at start:
 //   PORT (default 8080), HOST (default 0.0.0.0), the site's address (Astro's `site` from
 //   dist/server/caracms-build.json, else SITE_URL, else RAILWAY_PUBLIC_DOMAIN),
-//   CARACMS_PRELAUNCH (`user:password`), CARACMS_CLIENT_IP_HEADER (else the detected
+//   CARACMS_PRELAUNCH (`user:password`; set but not that shape, it exits), CARACMS_CLIENT_IP_HEADER (else the detected
 //   host's default; with neither, it exits with the fix), and content/site-settings.json →
 //   brand.name and redirects.
 
@@ -27,7 +27,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ACCESS_ENTRY_FILE, createGate, describeClientIpSource, markProcessGated, parsePrelaunch, parseSiteUrl, publicAddress, readBuildInfo, readClientIpSource, readRedirects } from './gate.mjs';
+import { ACCESS_ENTRY_FILE, createGate, describeClientIpSource, markProcessGated, parsePrelaunch, parseSiteUrl, prelaunchProblem, publicAddress, readBuildInfo, readClientIpSource, readRedirects } from './gate.mjs';
 
 const USAGE = `Usage: caracms <command>, from the site's root
 
@@ -93,6 +93,10 @@ async function start() {
 	// Decision 8: the one setting that stops the public site, on purpose. Read before the site loads.
 	const ipSource = readClientIpSource(process.env);
 	if (ipSource.problem) fatal(ipSource.problem);
+
+	// Set but not `user:password`: stop here, before the site could be served with no password.
+	const badPassword = prelaunchProblem(process.env.CARACMS_PRELAUNCH);
+	if (badPassword) fatal(badPassword);
 
 	// A built site is a production server: the submissions store and the email sender read NODE_ENV (M6 Decision 7),
 	// and this command is the one thing that starts the built site. An explicit NODE_ENV is left as it is.

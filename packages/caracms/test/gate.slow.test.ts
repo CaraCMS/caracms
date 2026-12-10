@@ -16,6 +16,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
 	CLIENT_IP_FIX,
+	createGate,
 	GATED_MARK,
 	isCloudflareIp,
 	isNeverIndexableHostname,
@@ -23,6 +24,8 @@ import {
 	normaliseIp,
 	parseRedirects as gateParseRedirects,
 	parseSiteUrl,
+	passwordAttempts,
+	PRELAUNCH_ATTEMPTS,
 	publicAddress,
 	readBuildInfo,
 	readClientIpSource,
@@ -494,12 +497,58 @@ describe('the pre-launch password (Acceptance 38, 41)', () => {
 		server.stop();
 	});
 
-	test('unset, empty or one-part values leave the site public', async () => {
-		for (const value of [undefined, '', 'site', 'site:', ':open', ' \n', 'site:\n', '\n:open']) {
+	test('unset or empty leaves the site public', async () => {
+		for (const value of [undefined, '', ' \n']) {
 			const server = await startServer(site('CaraCMS'), { CARACMS_PRELAUNCH: value });
 			assert.equal((await ask(server.port, '/')).status, 200, JSON.stringify(value));
+			assert.match(server.log(), /pre-launch password: off/);
 			server.stop();
 		}
+	});
+
+	test('a value that is set but is not user:password stops the start, so a site is never left open by a mistyped password', async () => {
+		for (const value of ['site', 'justapassword', 'site:', ':open', 'site:\n', '\n:open']) {
+			const { code, log } = await startExpectingExit(site('CaraCMS'), { CARACMS_PRELAUNCH: value });
+			assert.equal(code, 1, JSON.stringify(value));
+			assert.match(log, /caracms start: CARACMS_PRELAUNCH is set, but it isn't `user:password`/, JSON.stringify(value));
+			assert.doesNotMatch(log, /listening on/);
+			assert.ok(!log.includes('justapassword'), 'the value is never printed');
+		}
+		assert.throws(() => createGate({ handler: () => {}, clientIpSource: 'socket', prelaunch: 'site' }), /CARACMS_PRELAUNCH is set, but it isn't `user:password`/);
+	});
+
+	test('ten wrong passwords from one visitor in ten minutes, then 429 until the window ends, the right password included', async () => {
+		const server = await startServer(site('CaraCMS'), { CARACMS_PRELAUNCH: PASSWORD, CARACMS_CLIENT_IP_HEADER: 'x-real-ip' });
+		const from = (ip: string, auth?: string) => ask(server.port, '/', { auth, headers: { 'X-Real-IP': ip } });
+		// Asking without a password is no attempt, however often.
+		for (let i = 0; i < 15; i++) assert.equal((await from('198.51.100.1')).status, 401);
+		for (let i = 0; i < 10; i++) assert.equal((await from('198.51.100.1', `site:wrong-${i}`)).status, 401, `attempt ${i + 1}`);
+		const limited = await from('198.51.100.1', 'site:wrong-again');
+		assert.equal(limited.status, 429);
+		assert.equal(limited.headers['retry-after'], '600');
+		assert.equal(limited.headers['cache-control'], 'no-store');
+		assert.equal(limited.headers['www-authenticate'], undefined, 'the browser is not asked again');
+		assert.equal((await from('198.51.100.1', PASSWORD)).status, 429, 'nor is a right guess told apart');
+		assert.equal((await from('198.51.100.1')).status, 401, 'without a password it is still asked for one');
+		// Someone else is unaffected, and the right password never counts.
+		for (let i = 0; i < 12; i++) assert.equal((await from('198.51.100.2', PASSWORD)).status, 200);
+		// One IPv6 network is one visitor.
+		for (let i = 0; i < 10; i++) assert.equal((await from(`2001:db8:1:2::${i + 1}`, 'site:wrong')).status, 401);
+		assert.equal((await from('2001:db8:1:2::ffff', 'site:wrong')).status, 429);
+		assert.equal((await from('2001:db8:1:3::1', 'site:wrong')).status, 401);
+		// The editor and its API never ask for the password, so they are never limited by it.
+		assert.notEqual((await ask(server.port, '/admin', { auth: 'site:wrong', headers: { 'X-Real-IP': '198.51.100.1' } })).status, 429);
+		server.stop();
+	});
+
+	test('the window for wrong passwords ends', () => {
+		let t = 0;
+		const attempts = passwordAttempts({ now: () => t });
+		for (let i = 0; i < PRELAUNCH_ATTEMPTS.max; i++) attempts.wrong('198.51.100.9');
+		assert.equal(attempts.over('198.51.100.9'), true);
+		assert.equal(attempts.over('198.51.100.10'), false);
+		t += PRELAUNCH_ATTEMPTS.windowMs + 1;
+		assert.equal(attempts.over('198.51.100.9'), false);
 	});
 
 	test('the realm strips quotes, backslashes, newlines and non-ASCII from the brand name', async () => {

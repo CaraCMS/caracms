@@ -135,8 +135,14 @@ export const handler = (req, res) => {
 		res.end('<h1>opinionated</h1>');
 		return;
 	}
+	if (path === '/_caracms/no-such-document') {
+		// The editor's API saying a document isn't there: its own JSON, which the editor reads.
+		res.writeHead(404, { 'content-type': 'application/json' });
+		res.end('{"error":"No such document."}');
+		return;
+	}
 	res.writeHead(404, { 'content-type': 'text/html' });
-	res.end('<h1>Not found</h1>');
+	res.end('<h1>Not found</h1><nav>the menu</nav>');
 };
 `;
 
@@ -539,6 +545,38 @@ describe('the pre-launch password (Acceptance 38, 41)', () => {
 		// The editor and its API never ask for the password, so they are never limited by it.
 		assert.notEqual((await ask(server.port, '/admin', { auth: 'site:wrong', headers: { 'X-Real-IP': '198.51.100.1' } })).status, 429);
 		server.stop();
+	});
+
+	test("a path that needs no password, with nothing behind it, gets a bare 404: never the site's own 404 page", async () => {
+		const server = await startServer(site('CaraCMS'), { CARACMS_PRELAUNCH: PASSWORD });
+		for (const path of ['/_astro/nope.js', '/_caracms/nope', '/admin/nope', '/_astro/', '/_caracms/x/y']) {
+			for (const method of ['GET', 'HEAD']) {
+				const res = await ask(server.port, path, { method });
+				assert.equal(res.status, 404, `${method} ${path}`);
+				assert.equal(res.body, method === 'HEAD' ? '' : 'Not found.\n', `${method} ${path}`);
+				assert.match(String(res.headers['content-type']), /^text\/plain/);
+				assert.equal(res.headers['cache-control'], 'no-store');
+				assert.ok(res.headers['x-robots-tag'], 'still marked noindex');
+			}
+		}
+		// A 404 written as a status and a body, without writeHead, is replaced the same way.
+		assert.equal((await ask(server.port, '/_astro/../gone-implicit')).status, 401, 'a path that leaves the open folder needs the password');
+		// What is there is served as before, and the API's own 404 keeps its body: the editor reads it.
+		assert.equal((await ask(server.port, '/admin/login')).body, '<h1>Sign in</h1>');
+		const api = await ask(server.port, '/_caracms/no-such-document');
+		assert.equal(api.status, 404);
+		assert.equal(api.body, '{"error":"No such document."}');
+		// With the password, the site's own 404 page is the visitor's to see.
+		const known = await ask(server.port, '/_astro/nope.js', { auth: PASSWORD });
+		assert.equal(known.status, 404);
+		assert.match(known.body, /the menu/);
+		assert.match((await ask(server.port, '/nope', { auth: PASSWORD })).body, /the menu/);
+		server.stop();
+
+		// No password set: nothing changes.
+		const open = await startServer(site('CaraCMS'), {});
+		assert.match((await ask(open.port, '/_astro/nope.js')).body, /the menu/);
+		open.stop();
 	});
 
 	test('the window for wrong passwords ends', () => {

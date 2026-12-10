@@ -653,6 +653,10 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 	// Hashing both sides first gives equal lengths, so the comparison is constant-time
 	// whatever was sent.
 	const isPassword = (sent) => timingSafeEqual(sha256(sent), password);
+	const rightPassword = (req) => {
+		const sent = sentPassword(req);
+		return sent !== null && isPassword(sent);
+	};
 
 	const gate = (req, res) => {
 		// 0. The visitor's IP, before anything can answer.
@@ -718,13 +722,17 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 			return;
 		}
 
-		serve(req, res, views, guarded, indexable);
+		// A path let through without the password (or a private site's pass) shows a visitor who has
+		// neither only what is really there: the site's own 404 page carries its name and its menu.
+		const unchecked = isPasswordExempt(views) && (visibility === 'private' || (password !== null && !rightPassword(req)));
+		serve(req, res, views, guarded, indexable, unchecked);
 	};
 
-	const serve = (req, res, views, guarded, indexable) => {
+	const serve = (req, res, views, guarded, indexable, unchecked = false) => {
 		// 3. The header, kept on whatever the adapter writes.
 		const robots = guarded ? NOINDEX_NOFOLLOW : indexable ? null : NOINDEX;
 		if (robots) holdHeader(res, ROBOTS_HEADER, robots);
+		if (unchecked) bare404ForPage(res, req.method === 'HEAD');
 
 		if (req.method === 'GET' || req.method === 'HEAD') {
 			// 4. A page beside a folder of the same name, by its file.
@@ -860,50 +868,87 @@ function keepPrivate(res, setCookie) {
 
 
 /**
- * Turns the response into a 301 to `location` if the handler answers 404, however it
- * writes it (`writeHead`, or a status and an implicit head on the first write or end).
- * The 404's own headers and body are dropped; the held robots header stays.
+ * Answers in the handler's place if it answers 404 (and `when` agrees), however it writes it
+ * (`writeHead`, or a status and an implicit head on the first write or end): the 404's own
+ * headers and body are dropped and `answer` writes the response with the response's own
+ * `writeHead` and `end`. The held robots header stays. `when` is given `writeHead`'s arguments
+ * after the status (none for an implicit head).
  */
-function redirectOn404(res, location) {
+function on404(res, answer, when = () => true) {
 	const writeHead = res.writeHead.bind(res);
 	const write = res.write.bind(res);
 	const end = res.end.bind(res);
-	let redirected = false;
-	const redirect = () => {
-		redirected = true;
+	let replaced = false;
+	const replace = () => {
+		replaced = true;
 		for (const name of res.getHeaderNames()) res.removeHeader(name);
-		writeHead(301, { Location: location, 'Cache-Control': 'no-cache', 'Content-Length': 0 });
-		end();
+		answer(writeHead, end);
 	};
 	const callback = (args) => {
 		const cb = args.find((a) => typeof a === 'function');
 		if (cb) queueMicrotask(cb);
 	};
-	const is404 = () => !res.headersSent && res.statusCode === 404;
+	const is404 = () => !res.headersSent && res.statusCode === 404 && when([]);
 	res.writeHead = (status, ...rest) => {
-		if (redirected) return res;
-		if (status === 404 && !res.headersSent) {
-			redirect();
+		if (replaced) return res;
+		if (status === 404 && !res.headersSent && when(rest)) {
+			replace();
 			return res;
 		}
 		return writeHead(status, ...rest);
 	};
 	res.write = (...args) => {
-		if (!redirected && is404()) redirect();
-		if (redirected) {
+		if (!replaced && is404()) replace();
+		if (replaced) {
 			callback(args);
 			return true;
 		}
 		return write(...args);
 	};
 	res.end = (...args) => {
-		if (!redirected && is404()) redirect();
-		if (redirected) {
+		if (!replaced && is404()) replace();
+		if (replaced) {
 			callback(args);
 			return res;
 		}
 		return end(...args);
 	};
+}
+
+/** Turns the response into a 301 to `location` if the handler answers 404. */
+function redirectOn404(res, location) {
+	on404(res, (writeHead, end) => {
+		writeHead(301, { Location: location, 'Cache-Control': 'no-cache', 'Content-Length': 0 });
+		end();
+	});
+}
+
+/** The `Content-Type` a response is about to carry: from `writeHead`'s headers (an object or a flat list) when they name one, else the one set on it. */
+function contentTypeOf(res, rest) {
+	const headers = rest.find((a) => a !== undefined && typeof a !== 'string');
+	if (Array.isArray(headers)) {
+		const flat = headers.length && Array.isArray(headers[0]) ? headers.flat() : headers;
+		for (let i = 0; i + 1 < flat.length; i += 2) if (String(flat[i]).toLowerCase() === 'content-type') return String(flat[i + 1]);
+	} else if (headers && typeof headers === 'object') {
+		for (const [key, value] of Object.entries(headers)) if (key.toLowerCase() === 'content-type') return String(value);
+	}
+	return String(res.getHeader('content-type') ?? '');
+}
+
+/**
+ * Turns the site's own 404 page into a bare 404. Only a page (`text/html`): the editor's API
+ * answers 404 with JSON of its own that the editor reads, and that is left as it is.
+ */
+function bare404ForPage(res, head) {
+	const body = 'Not found.\n';
+	on404(
+		res,
+		(writeHead, end) => {
+			writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+			end(head ? undefined : body);
+		},
+		(rest) => /^text\/html\b/i.test(contentTypeOf(res, rest).trim()),
+	);
 }
 
 function fail(res, err) {

@@ -250,7 +250,7 @@ A site that uses images, video or forms needs these as well. The image variables
 | Video | `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`; on CaraCMS Cloud, none of them: `CARACMS_CLOUD_KEY` alone |
 | Form submissions (a second bucket, at the media bucket's endpoint and region) | `SUBMISSIONS_S3_BUCKET`, `SUBMISSIONS_S3_ACCESS_KEY_ID`, `SUBMISSIONS_S3_SECRET_ACCESS_KEY`; on CaraCMS Cloud, none of them: `CARACMS_CLOUD_KEY` alone |
 | Form emails | `RESEND_API_KEY`, `FORMS_FROM` (as above); on CaraCMS Cloud, none of them |
-| Spam checks on forms | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` |
+| Spam checks on forms | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (Cloudflare Turnstile). Set them on any site with a public form: without them a form has only a hidden field and a limit of 5 messages per visitor per 10 minutes (an IPv4 address, or an IPv6 /64), which slows a bot down but doesn't stop one |
 | A password on the whole site before launch | `CARACMS_PRELAUNCH` |
 | Try again through Railway's API | `CARACMS_RAILWAY_TOKEN` (Railway sets the rest) |
 

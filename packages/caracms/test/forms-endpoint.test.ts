@@ -7,7 +7,7 @@ import { beforeEach, describe, test } from 'node:test';
 import { resolveSite, type FormConfig } from '../src/config.ts';
 import { BODY_LIMIT, cleanReturn, handleForm, RATE_LIMITED_MESSAGE, STORE_FAILED_MESSAGE, TOO_LARGE_MESSAGE, TOO_LONG_MESSAGE, TURNSTILE_MESSAGE, type FormContext } from '../src/forms/endpoint.ts';
 import { buildNotification, formSettingsFrom, receivedText } from '../src/forms/email.ts';
-import { memoryLimiter, redisLimiter } from '../src/forms/rate-limit.ts';
+import { memoryLimiter, redisLimiter, visitorOf } from '../src/forms/rate-limit.ts';
 import { MemoryBackend, readSubmissionsConfig, storeOver, SUBMISSIONS_MEMORY_IN_PRODUCTION } from '../src/forms/store.ts';
 import { MemoryBackend as MemoryGit } from '../src/live/backend.ts';
 import { createLiveEditor } from '../src/live/editor.ts';
@@ -259,6 +259,34 @@ describe('the rate limit (Acceptance 8)', () => {
 		assert.equal(((await sixth.json()) as { error: string }).error, RATE_LIMITED_MESSAGE);
 		assert.equal((await handleForm(encoded(good, from('2.2.2.2')), c)).status, 200, 'another IP is fine');
 		assert.equal((await stored()).length, 5);
+	});
+
+	test('one IPv6 network (/64) is one visitor; another network and an IPv4 address are others', async () => {
+		assert.equal(visitorOf('2001:db8:1:2::1'), '2001:db8:1:2::/64');
+		assert.equal(visitorOf('2001:DB8:1:2:aaaa:bbbb:cccc:dddd'), '2001:db8:1:2::/64');
+		assert.equal(visitorOf('2001:db8::7'), '2001:db8:0:0::/64');
+		assert.equal(visitorOf('::1'), '0:0:0:0::/64');
+		assert.equal(visitorOf('1::2:3:4:5:6:7'), '1:0:2:3::/64');
+		assert.equal(visitorOf('2001:db8:1:2:3:4:192.0.2.1'), '2001:db8:1:2::/64');
+		assert.equal(visitorOf('fe80::1%en0'), 'fe80:0:0:0::/64');
+		assert.equal(visitorOf('::ffff:198.51.100.7'), '198.51.100.7');
+		assert.equal(visitorOf('198.51.100.7'), '198.51.100.7', 'an IPv4 address is itself, so its counters keep their keys');
+		assert.equal(visitorOf('unknown'), 'unknown');
+
+		const limiter = memoryLimiter();
+		const c = ctx({ limiter });
+		const from = (ip: string) => ({ ...asJson, 'X-Real-IP': ip });
+		for (let i = 1; i <= 5; i++) assert.equal((await handleForm(encoded(good, from(`2001:db8:1:2::${i}`)), c)).status, 200, `post ${i}`);
+		assert.equal((await handleForm(encoded(good, from('2001:db8:1:2:ffff::9')), c)).status, 429, 'a sixth address in the same network');
+		assert.equal((await handleForm(encoded(good, from('2001:db8:1:3::1')), c)).status, 200, 'another network');
+		assert.equal((await stored()).length, 6);
+
+		const redis = memoryRedis();
+		for (let i = 1; i <= 5; i++) assert.equal(await redisLimiter(redis).hit(`2001:db8:9:9::${i}`), false);
+		assert.equal(await redisLimiter(redis).peek('2001:db8:9:9::abcd'), true);
+		assert.equal(await redisLimiter(redis).hit('2001:db8:9:9::abcd'), true);
+		assert.equal(await redisLimiter(redis).peek('2001:db8:9:a::1'), false);
+		assert.equal((await redis.scan('caracms:forms:rl:*')).length, 1, 'one counter for the network');
 	});
 
 	test('a store failure does not use up a try; the limit is still checked before storing (review fix 6)', async () => {

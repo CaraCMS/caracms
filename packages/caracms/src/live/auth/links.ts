@@ -14,10 +14,12 @@
  * **Rate limits:** a fixed 15-minute window per key, started by the first hit and never
  * extended. Link requests: **3 per address and 10 per IP**. Backup sign-in: 5 attempts
  * per IP, counting every attempt (the template's `BACKUP_LIMIT`). The address and the IP
+ * (an IPv6 address counted as its /64, as the forms' limit does: forms/rate-limit.ts → `visitorOf`)
  * are SHA-256'd in the key names, so no address sits in Redis in the clear and a header
  * can't put arbitrary text into a key.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { visitorOf } from '../../forms/rate-limit.ts';
 import type { RedisClient } from '../redis.ts';
 
 export const LINK_TTL_MS = 15 * 60 * 1000;
@@ -91,11 +93,11 @@ export function createRateLimits(redis: RedisClient): RateLimits {
 	};
 	return {
 		async linkRequestOver(email, ip) {
-			const [byAddress, byIp] = await Promise.all([hit(`link-address:${sha256Hex(email)}`), hit(`link-ip:${sha256Hex(ip)}`)]);
+			const [byAddress, byIp] = await Promise.all([hit(`link-address:${sha256Hex(email)}`), hit(`link-ip:${sha256Hex(visitorOf(ip))}`)]);
 			return byAddress > LINK_LIMITS.perAddress || byIp > LINK_LIMITS.perIp;
 		},
 		async backupAttemptOver(ip) {
-			return (await hit(`backup-ip:${sha256Hex(ip)}`)) > BACKUP_LIMIT;
+			return (await hit(`backup-ip:${sha256Hex(visitorOf(ip))}`)) > BACKUP_LIMIT;
 		},
 	};
 }

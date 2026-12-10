@@ -212,6 +212,20 @@ describe('Verify 1: links, pages, the whitelist, next and the backup account', (
 		assert.ok(!keys.some((k) => k.includes('example.org') || k.includes('203.0.113')));
 	});
 
+	test('the per-IP limits count one IPv6 network (/64) as one visitor', async () => {
+		const s = await setup({ editors: ['@studio.test'] });
+		let sent = 0;
+		for (let i = 0; i < 11; i++) {
+			const { token } = await requestLink(s, `q${i}@studio.test`, { 'X-Real-IP': `2001:db8:1:2::${i + 1}` });
+			if (token) sent++;
+		}
+		assert.equal(sent, 10);
+		assert.ok((await requestLink(s, 'q99@studio.test', { 'X-Real-IP': '2001:db8:1:3::1' })).token, 'another network is another visitor');
+		for (let i = 1; i <= 5; i++) assert.equal(await s.auth.limits.backupAttemptOver(`2001:db8:7:7::${i}`), false);
+		assert.equal(await s.auth.limits.backupAttemptOver('2001:db8:7:7:1:2:3:4'), true);
+		assert.equal(await s.auth.limits.backupAttemptOver('2001:db8:7:8::1'), false);
+	});
+
 	test('a malformed address gets the form\'s own error, and an empty one too', async () => {
 		const s = await setup();
 		const bad = await handleLogin(form({ email: 'aoife@', next: '/admin' }), s.ctx);

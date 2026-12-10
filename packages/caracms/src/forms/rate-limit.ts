@@ -8,6 +8,10 @@
  * - **Redis out fails open**, with a log line: the limit is spam control, and a
  *   visitor's message matters more than a counter (the honeypot and Turnstile stand).
  *
+ * **A visitor is an IPv4 address or an IPv6 network** (`visitorOf`): a home line or a server
+ * is handed a whole /64 of IPv6 addresses, so the limit counts the /64, not each address in
+ * it. Sign-in's per-IP limits count the same way (live/auth/links.ts).
+ *
  * `peek` only looks (the check before a large body is read); `hit` counts one and says
  * whether that one is over the limit.
  *
@@ -17,6 +21,7 @@
  * settings are `FORM_LIMIT`, unchanged.
  */
 import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
 import { connectRedis, type RedisClient } from '../live/redis.ts';
 
 export const RATE_LIMIT = { max: 5, windowMs: 10 * 60 * 1000 } as const;
@@ -35,6 +40,24 @@ export interface LimitSettings {
 /** The forms' limiter (M6 Decision 5). */
 export const FORM_LIMIT: LimitSettings = { prefix: 'caracms:forms:rl:', ...RATE_LIMIT, area: 'forms', hitName: 'submission' };
 
+/**
+ * Who a rate limit counts an address as: an IPv4 address is itself (an IPv4-mapped IPv6 address
+ * too), an IPv6 address is its /64 (`2001:db8:1:2::/64`), and anything else is left as it came.
+ */
+export function visitorOf(ip: string): string {
+	const text = ip.trim().toLowerCase().split('%')[0]!;
+	if (isIP(text) !== 6) return isIP(text) === 4 ? text : ip;
+	const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+	if (mapped) return mapped[1]!;
+	// A trailing dotted quad stands for the last two groups.
+	const groupsOf = (part: string) => (part ? part.split(':').flatMap((g) => (g.includes('.') ? ['0', '0'] : [g])) : []);
+	const [head, tail] = text.split('::');
+	const first = groupsOf(head ?? '');
+	const last = tail === undefined ? [] : groupsOf(tail);
+	const groups = tail === undefined ? first : [...first, ...Array<string>(Math.max(0, 8 - first.length - last.length)).fill('0'), ...last];
+	return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
 export interface RateLimiter {
 	/** Already at the limit? Records nothing. */
 	peek(ip: string): Promise<boolean>;
@@ -50,16 +73,17 @@ export function memoryLimiter(options: { now?: () => number; max?: number; windo
 	const max = options.max ?? FORM_LIMIT.max;
 	const windowMs = options.windowMs ?? FORM_LIMIT.windowMs;
 	const hits = new Map<string, number[]>();
-	const recent = (ip: string) => (hits.get(ip) ?? []).filter((t) => t > now() - windowMs);
+	const recent = (visitor: string) => (hits.get(visitor) ?? []).filter((t) => t > now() - windowMs);
 	return {
 		async peek(ip) {
-			return recent(ip).length >= max;
+			return recent(visitorOf(ip)).length >= max;
 		},
 		async hit(ip) {
 			if (hits.size > 1000) for (const [k] of hits) if (recent(k).length === 0) hits.delete(k);
-			const times = recent(ip);
+			const visitor = visitorOf(ip);
+			const times = recent(visitor);
 			times.push(now());
-			hits.set(ip, times);
+			hits.set(visitor, times);
 			return times.length > max;
 		},
 	};
@@ -68,7 +92,7 @@ export function memoryLimiter(options: { now?: () => number; max?: number; windo
 /** `options` defaults to the forms' settings. */
 export function redisLimiter(redis: RedisClient, log: (line: string) => void = (l) => console.error(l), options: Partial<LimitSettings> = {}): RateLimiter {
 	const { prefix, max, windowMs, area, hitName } = { ...FORM_LIMIT, ...options };
-	const key = (ip: string) => `${prefix}${createHash('sha256').update(ip).digest('hex')}`;
+	const key = (ip: string) => `${prefix}${createHash('sha256').update(visitorOf(ip)).digest('hex')}`;
 	const failOpen = (error: unknown) => {
 		log(`[caracms] ${area}: couldn't reach Redis for the rate limit, so this ${hitName} wasn't counted: ${error instanceof Error ? error.message : String(error)}`);
 		return false;

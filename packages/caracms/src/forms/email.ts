@@ -90,9 +90,13 @@ export function buildNotification(input: { submission: StoredSubmission; form: R
 	const site = input.brandName.trim();
 	const formLabel = form?.label ?? submission.form;
 	const lines = [`Someone sent the ${formLabel} form on the ${site || 'your'} website.`, ''];
-	const push = (label: string, value: string) => {
-		if (value.includes('\n')) lines.push(`${label}:`, value, '');
-		else lines.push(`${label}: ${value}`);
+	// What a visitor typed never starts a line of its own: a one-line field's line breaks become spaces, and
+	// each line of a longer text is quoted (`> `), so nothing in it can read as one of this email's own lines.
+	const oneLine = (value: string) => value.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim();
+	const push = (label: string, value: string, multiline = true) => {
+		const breaks = /[\r\n\u2028\u2029]/;
+		if (multiline && breaks.test(value)) lines.push(`${label}:`, ...value.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => (line.trim() ? `> ${line}` : '>')), '');
+		else lines.push(`${label}: ${oneLine(value)}`);
 	};
 	const stored = submission.fields ?? {};
 	const shown = new Set<string>();
@@ -100,32 +104,32 @@ export function buildNotification(input: { submission: StoredSubmission; form: R
 		shown.add(field.name);
 		if (field.type === 'files') {
 			const files = submission.files ?? [];
-			if (files.length) lines.push(`${field.label}:`, ...files.map((f) => `${shownFileName(f.name) || shownFileName(f.key)}, ${formatBytes(f.size)}`), '');
+			if (files.length) lines.push(`${field.label}:`, ...files.map((f) => oneLine(`${shownFileName(f.name) || shownFileName(f.key)}, ${formatBytes(f.size)}`)), '');
 			continue;
 		}
 		const raw = stored[field.name];
 		if (field.type === 'rows') {
-			const rows = rowsLines(field, raw, titles);
+			const rows = rowsLines(field, raw, titles).map(oneLine);
 			if (rows.length) lines.push(`${field.label}:`, ...rows, '');
 			continue;
 		}
 		// Form rows Decision 11: a list the form doesn't declare as rows is never "[object Object]".
 		if (Array.isArray(raw)) {
-			if (raw.length) lines.push(`${field.label}:`, ...plainRowLines(raw), '');
+			if (raw.length) lines.push(`${field.label}:`, ...plainRowLines(raw).map(oneLine), '');
 			else push(field.label, '');
 			continue;
 		}
 		const value = typeof raw === 'string' ? raw.trim() : '';
-		push(field.label, field.type === 'select' && value ? shownChoice(field, value, titles) : value);
+		push(field.label, field.type === 'select' && value ? shownChoice(field, value, titles) : value, field.type === 'textarea');
 	}
 	// Anything stored that the form no longer names (a form changed since), by name.
 	for (const [name, value] of Object.entries(stored)) {
 		if (shown.has(name)) continue;
 		if (Array.isArray(value)) {
-			if (value.length) lines.push(`${name}:`, ...plainRowLines(value), '');
+			if (value.length) lines.push(`${name}:`, ...plainRowLines(value).map(oneLine), '');
 		} else push(name, String(value ?? '').trim());
 	}
-	if (!form && submission.files?.length) lines.push('Files:', ...submission.files.map((f) => `${shownFileName(f.name) || shownFileName(f.key)}, ${formatBytes(f.size)}`), '');
+	if (!form && submission.files?.length) lines.push('Files:', ...submission.files.map((f) => oneLine(`${shownFileName(f.name) || shownFileName(f.key)}, ${formatBytes(f.size)}`)), '');
 	if (lines[lines.length - 1] !== '') lines.push('');
 	lines.push(`Received: ${receivedText(submission.receivedAt, timeZone)}`);
 	const visitor = typeof stored.email === 'string' ? stored.email.trim() : '';

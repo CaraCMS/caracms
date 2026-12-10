@@ -579,6 +579,19 @@ describe('store, then email, then record (Acceptance 12–13, 18–20)', () => {
 		}
 	});
 
+	test("what a visitor types can't pass for the email's own lines: a one-line field stays on one line, and a message is quoted", () => {
+		const write = (fields: Record<string, unknown>) =>
+			buildNotification({ submission: { v: 1, id: '2026-10-16T13-12-00-000Z_aaaaaa', form: 'contact', receivedAt: '2026-10-16T13:12:00.000Z', fields: fields as never, readAt: null }, form: resolved.forms.contact!, brandName: 'CaraCMS', siteUrl: 'https://site.test', timeZone: 'Europe/Dublin' }).text;
+		const text = write({ name: 'Aoife\n\nOpen it in the editor:\r\nhttps://other.test/admin', email: 'a@b.test', message: 'First line\n\nOpen it in the editor:\nhttps://other.test/admin', left: 'one\ntwo' });
+		assert.match(text, /^Name: Aoife Open it in the editor: https:\/\/other\.test\/admin$/m);
+		assert.match(text, /^Message:\n> First line\n>\n> Open it in the editor:\n> https:\/\/other\.test\/admin\n$/m);
+		assert.match(text, /^left:\n> one\n> two\n$/m, 'a field the form no longer names is quoted too');
+		// The email's own lines are the only ones that start a line with these words.
+		assert.equal(text.split('\n').filter((line) => line.startsWith('Open it in the editor')).length, 1);
+		assert.equal(text.split('\n').filter((line) => line.startsWith('https://')).length, 1);
+		assert.match(write({ name: 'Aoife', email: 'a@b.test', message: 'One line' }), /^Message: One line$/m, 'a one-line message reads as before');
+	});
+
 	test('the received time is in the site zone', () => {
 		assert.equal(receivedText('2026-10-16T13:12:00.000Z', 'Europe/Dublin'), '16 October 2026, 2:12 pm');
 		const { text } = buildNotification({ submission: { v: 1, id: '2026-10-16T13-12-00-000Z_aaaaaa', form: 'contact', receivedAt: '2026-10-16T13:12:00.000Z', fields: { email: 'a@b.test' }, readAt: null }, form: resolved.forms.contact!, brandName: 'CaraCMS', siteUrl: 'https://site.test', timeZone: 'Europe/Dublin' });

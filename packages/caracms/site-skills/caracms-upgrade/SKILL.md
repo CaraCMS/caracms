@@ -67,6 +67,28 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### 0.27.0
+
+- **Breaks:** nothing. A site that isn't on Starlight needs nothing beyond the steps.
+- **Run:** on a Starlight site only, take two files of the docs kit, after the install:
+
+      cp node_modules/caracms/starlight-kit/src/starlight-kit/{middleware,tab-icon}.ts src/starlight-kit/
+      cp node_modules/caracms/starlight-kit/test/kit/tab-icon.test.ts test/kit/
+
+  `tab-icon.ts` is new and `middleware.ts` changed. If the site edited its own `middleware.ts`
+  (`diff` it against the package's first), carry the change across by hand instead. With them,
+  a tab icon uploaded in Site Settings (Brand → Tab icon) is the icon on every docs page and
+  the 404, in place of the icon links Starlight writes (its `favicon` setting, and any icon
+  links in its `head`). Until one is uploaded nothing changes: Starlight's own icon shows.
+  0.26.0 did this for sites that use `<Head>`; a Starlight site doesn't, so it was left with an
+  icon that showed in the editor only.
+- **Shows:** on a Starlight site with a tab icon uploaded, that icon in the tab of a public
+  page (view the source: one `<link rel="icon">`, a 192px PNG, and no `shortcut icon`). With
+  none uploaded, the head is as it was.
+- **Adopt:** `siteTabIcon(site, Astro.locals)` from `caracms/content` gives the uploaded tab
+  icon's URL (null when there is none), for a head that neither `<Head>` nor the docs kit
+  writes.
+
 ### 0.26.0
 
 - **Breaks:** nothing. A site with no tab icon uploaded in Site Settings is unchanged.

@@ -87,6 +87,15 @@ export function tabIcon(key: string, media: MediaConfig): string | null {
 	return imageUrl(media.settings, key, { width: TAB_ICON_SIZE, height: TAB_ICON_SIZE, resize: 'fit', format: 'png' });
 }
 
+/**
+ * The tab icon of a site, from its Site Settings file's text: for a head caracms's `<Head>`
+ * doesn't write (a Starlight site's, through `siteTabIcon`). Null when none is uploaded.
+ */
+export function tabIconOf(settingsText: string | null, media: MediaConfig): string | null {
+	const { iconKey } = settingsOf(settingsText);
+	return iconKey ? tabIcon(iconKey, media) : null;
+}
+
 /** `/about/` → `/about`; `/` stays. */
 const cleanPath = (path: string) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 

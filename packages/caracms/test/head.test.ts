@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { resolveSite, type SiteConfig } from '../src/config.ts';
 import type { PageDocument } from '../src/document.ts';
-import { googleTagSnippet, headOf, type HeadInput } from '../src/head.ts';
+import { googleTagSnippet, headOf, tabIconOf, type HeadInput } from '../src/head.ts';
 import { MEMORY_MEDIA, type MediaConfig } from '../src/media.ts';
 import { siteAddress, SITEMAP_ROUTE, trustedDomains, virtualModules } from '../src/index.ts';
 import { site } from './helpers/site.ts';
@@ -32,6 +32,14 @@ describe('the tab icon', () => {
 		assert.equal(headOf(input({ settingsText: settings({ brand: { name: 'CaraCMS', logo: icon } }) })).icon, null);
 		assert.equal(headOf(input({ settingsText: null })).icon, null);
 		assert.equal(headOf(input({ settingsText: settings({ brand: { name: 'CaraCMS', icon } }), media: { kind: 'unset', missing: [], problems: [] } })).icon, null);
+	});
+	test("for a head <Head> doesn't write (a Starlight site's): the same URL from the settings file alone", () => {
+		const text = settings({ brand: { name: 'CaraCMS', icon } });
+		assert.equal(tabIconOf(text, media), headOf(input({ settingsText: text })).icon);
+		assert.equal(tabIconOf(settings(), media), null);
+		assert.equal(tabIconOf(null, media), null);
+		assert.equal(tabIconOf('{ broken', media), null);
+		assert.equal(tabIconOf(text, { kind: 'unset', missing: [], problems: [] }), null);
 	});
 });
 

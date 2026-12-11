@@ -24,6 +24,8 @@ import { DEFAULT_TITLE_SEPARATOR, type ResolvedSite } from './config.ts';
 import { DocumentError, diskSource, listDocuments, readDocument, type ContentSource } from './content.ts';
 import { own, parseFields, parseSettingsBrand, settingsContext, type BlockContext, type DocumentBlock, type DocumentReader, type ReadEntry, type SharedDocument } from './document.ts';
 import { renderData, type Field, type Fields } from './fields.ts';
+import { tabIconOf } from './head.ts';
+import { readMediaConfig } from './media.ts';
 import { renderMedia } from './media-value.ts';
 import { SITE_SETTINGS_FILE } from './reserved.ts';
 import { parseSeo } from './seo.ts';
@@ -349,6 +351,21 @@ export async function readFormWords(site: Site, source: ContentSource, form: str
  */
 export function siteSettings(site: Site, locals?: object): Promise<Record<string, unknown>> {
 	return settingsRenderData(site, renderSourceOf(locals));
+}
+
+/**
+ * The URL of the tab icon uploaded in Site Settings (Brand → Tab icon), for a site whose head
+ * caracms's `<Head>` doesn't write: a Starlight site, where the docs kit puts it in place of
+ * Starlight's own icon. Exported from `caracms/content`:
+ *
+ *   const icon = await siteTabIcon(site, Astro.locals);   // or a middleware's `context.locals`
+ *
+ * The same URL `<Head>` writes (head.ts → tabIcon): a 192px PNG, an SVG or a GIF passed
+ * through. Null when no icon is uploaded or the media isn't set up. Read from the render's own
+ * source, like `siteSettings`.
+ */
+export async function siteTabIcon(site: Pick<ResolvedSite, 'root'>, locals?: object): Promise<string | null> {
+	return tabIconOf(await renderSourceOf(locals).readText(join(site.root, SITE_SETTINGS_FILE)), readMediaConfig());
 }
 
 /**

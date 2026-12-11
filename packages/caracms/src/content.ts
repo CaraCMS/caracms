@@ -56,6 +56,8 @@ export { contentReader } from './read.ts';
 export { siteSettings } from './read.ts';
 // Edit in context: Site Settings' context for a site's own routes, beside its values (no markers).
 export { siteSettingsContext } from './read.ts';
+// The uploaded tab icon's URL, for a head caracms's <Head> doesn't write (a Starlight site's).
+export { siteTabIcon } from './read.ts';
 // A Site Settings image's URL for the page's frame (media.ts).
 export { settingsImageUrl } from './media.ts';
 // Heading ids: the slug rule, and a page's headings for a TOC (heading-ids.ts).

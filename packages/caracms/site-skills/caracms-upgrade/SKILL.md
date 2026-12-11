@@ -67,7 +67,7 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
-### Unreleased
+### 0.28.0
 
 - **Breaks:** nothing. `<Head>` writes the Google tag as it did, now through the new component.
 - **Shows:** nothing new in the editor. With a Google tag in Site Settings, a production page's

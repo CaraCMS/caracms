@@ -375,6 +375,25 @@ const { document, collection, path, preview, listPage } = Astro.props;
   `seo.title`, then the brand name); the default is `'page-and-brand'`. A code route builds its title the same way
   from `siteSettings`: `` `${title}${settings.seo.titleSeparator}${settings.brand.name}` ``. `<Blocks>` renders the blocks (or a fields document through its
   collection's component).
+- **The Google tag on a code route.** `<Head>` writes Site Settings' Google tag (its
+  `googleTag`) through `<GoogleTag>` (`caracms/components/GoogleTag.astro`). A code route with a
+  `<head>` of its own, one that doesn't render through the page component (a thank-you page, a
+  404), drops it in to match the caracms pages:
+
+  ```astro
+  ---
+  import GoogleTag from 'caracms/components/GoogleTag.astro';
+  ---
+  <head>
+  	<title>Thank you</title>
+  	<GoogleTag />
+  </head>
+  ```
+
+  It writes Tag Manager's snippet for a `GTM-` ID and gtag.js's for a `G-` ID, and nothing for
+  anything else, in dev, or with `preview` (false by default). It reads Site Settings from the
+  file the build renders from, so never import `content/site-settings.json` or copy the snippet
+  into a layout: those drift from what caracms writes.
 - `document.kind === 'shared'` is a shared block's own preview. `<Slot>` handles it (a
   body block's preview draws no slots; a slot block's draws in its own slot), so the page
   component needs no case for it unless it draws more frame of its own.

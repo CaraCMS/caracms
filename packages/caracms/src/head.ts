@@ -15,7 +15,9 @@
  *   signed PNG that fits 192 × 192 (an SVG or a GIF passes through). None set, or no media
  *   set up: no icon here, and `Head.astro` writes the site's own icon links instead.
  * - **The Google tag** is an ID, never a script: `GTM-…` loads Tag Manager, `G-…` loads
- *   gtag.js, anything else nothing. Only in a production build, never in a preview.
+ *   gtag.js, anything else nothing. Only in a production build, never in a preview. It isn't
+ *   part of `headOf`: `GoogleTag.astro` writes it (through `googleTagOf`), inside `Head.astro`
+ *   and in a site's own code routes alike.
  */
 import { DEFAULT_TITLE_SEPARATOR, type TitleFallback, type Visibility } from './config.ts';
 import { parseSettingsBrand, type PageDocument } from './document.ts';
@@ -31,8 +33,6 @@ export interface HeadInput {
 	/** The site's address without a trailing slash, or null (no canonical, no `og:url`). */
 	siteUrl: string | null;
 	media: MediaConfig;
-	/** A production build's public page: the Google tag may go in. */
-	tagAllowed: boolean;
 	/** Posts and tags, Decision 16: the page of a paged listing; from 2, the title says " — page N". 1 by default. */
 	listPage?: number;
 	/** The config's `titleSeparator` (ResolvedSite), spaces included; ` · ` when left out. */
@@ -53,7 +53,12 @@ export interface Head {
 	twitterCard: 'summary_large_image' | 'summary';
 	/** Site Settings' tab icon as a URL; null when there's none, and the site's own icon links stand. */
 	icon: string | null;
-	googleTag: { kind: 'gtm' | 'gtag'; id: string } | null;
+}
+
+/** Site Settings' Google tag, ready for `googleTagSnippet`. */
+export interface GoogleTag {
+	kind: 'gtm' | 'gtag';
+	id: string;
 }
 
 function settingsOf(text: string | null): { brandName: string; iconKey: string | null; seo: Seo; googleTag: string } {
@@ -112,7 +117,6 @@ export function headOf(input: HeadInput): Head {
 	const title = paged(own.title ?? '') || fallback;
 	const imageValue = own.image ?? settings.seo.image ?? null;
 	const image = imageValue ? shareImage(imageValue, input.media) : null;
-	const kind = input.tagAllowed ? googleTagKind(settings.googleTag) : null;
 	const hidden = (input.visibility ?? 'public') !== 'public';
 	return {
 		title,
@@ -122,15 +126,26 @@ export function headOf(input: HeadInput): Head {
 		image,
 		twitterCard: image ? 'summary_large_image' : 'summary',
 		icon: settings.iconKey ? tabIcon(settings.iconKey, input.media) : null,
-		googleTag: kind ? { kind, id: settings.googleTag } : null,
 	};
+}
+
+/**
+ * Site Settings' Google tag, from the file's text: null unless `allowed` (a production
+ * build's public page, never dev or a preview), and null for anything `googleTagKind`
+ * doesn't take as an ID.
+ */
+export function googleTagOf(settingsText: string | null, allowed: boolean): GoogleTag | null {
+	if (!allowed) return null;
+	const id = settingsOf(settingsText).googleTag;
+	const kind = googleTagKind(id);
+	return kind ? { kind, id } : null;
 }
 
 /**
  * The tag's snippet. The ID has passed `googleTagKind` (letters, digits and one `-`), so
  * it's safe in the script's text; JSON-encoded anyway.
  */
-export function googleTagSnippet(tag: NonNullable<Head['googleTag']>): string {
+export function googleTagSnippet(tag: GoogleTag): string {
 	const id = JSON.stringify(tag.id);
 	if (tag.kind === 'gtm') {
 		return `<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s);j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer',${id});</script>`;

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { resolveSite, type SiteConfig } from '../src/config.ts';
 import type { PageDocument } from '../src/document.ts';
-import { googleTagSnippet, headOf, tabIconOf, type HeadInput } from '../src/head.ts';
+import { googleTagOf, googleTagSnippet, headOf, tabIconOf, type HeadInput } from '../src/head.ts';
 import { MEMORY_MEDIA, type MediaConfig } from '../src/media.ts';
 import { siteAddress, SITEMAP_ROUTE, trustedDomains, virtualModules } from '../src/index.ts';
 import { site } from './helpers/site.ts';
@@ -14,7 +14,7 @@ import { site } from './helpers/site.ts';
 const media: MediaConfig = { kind: 'ready', settings: { ...MEMORY_MEDIA, memory: false } };
 const settings = (extra: Record<string, unknown> = {}) => JSON.stringify({ title: 'Site Settings', brand: { name: 'CaraCMS' }, ...extra });
 const page = (title: string, seo?: Record<string, unknown>): PageDocument => ({ title, blocks: [], ...(seo ? { seo } : {}) }) as PageDocument;
-const input = (patch: Partial<HeadInput>): HeadInput => ({ document: page('About'), settingsText: settings(), path: '/about', siteUrl: 'https://site.test', media, tagAllowed: true, ...patch });
+const input = (patch: Partial<HeadInput>): HeadInput => ({ document: page('About'), settingsText: settings(), path: '/about', siteUrl: 'https://site.test', media, ...patch });
 
 describe('the tab icon', () => {
 	const icon = { key: 'uploads/1e/icon.png', w: 512, h: 512 };
@@ -132,15 +132,17 @@ describe('the canonical link, the description and the share image (Acceptance 30
 
 describe('the Google tag (Acceptance 34)', () => {
 	test('GTM- and G- IDs render their snippets; anything else nothing', () => {
-		const gtm = headOf(input({ settingsText: settings({ googleTag: 'GTM-ABC1234' }) })).googleTag!;
+		const gtm = googleTagOf(settings({ googleTag: 'GTM-ABC1234' }), true)!;
 		assert.deepEqual(gtm, { kind: 'gtm', id: 'GTM-ABC1234' });
 		assert.match(googleTagSnippet(gtm), /googletagmanager\.com\/gtm\.js\?id='\+i;.*'dataLayer',"GTM-ABC1234"\);<\/script>$/);
-		const gtag = headOf(input({ settingsText: settings({ googleTag: 'G-ABCDE12345' }) })).googleTag!;
+		const gtag = googleTagOf(settings({ googleTag: 'G-ABCDE12345' }), true)!;
 		assert.match(googleTagSnippet(gtag), /^<script async src="https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-ABCDE12345"><\/script><script>.*gtag\('config',"G-ABCDE12345"\);<\/script>$/);
-		for (const bad of ['<script>alert(1)</script>', 'G-', 'UA-123']) assert.equal(headOf(input({ settingsText: settings({ googleTag: bad }) })).googleTag, null, bad);
+		for (const bad of ['<script>alert(1)</script>', 'G-', 'UA-123']) assert.equal(googleTagOf(settings({ googleTag: bad }), true), null, bad);
+		assert.equal(googleTagOf(null, true), null, 'no Site Settings file');
+		assert.equal(googleTagOf('{ not json', true), null, 'a broken one');
 	});
-	test('none in a preview or a dev build (tagAllowed is false there)', () => {
-		assert.equal(headOf(input({ settingsText: settings({ googleTag: 'G-ABCDE12345' }), tagAllowed: false })).googleTag, null);
+	test('none in a preview or a dev build (not allowed there)', () => {
+		assert.equal(googleTagOf(settings({ googleTag: 'G-ABCDE12345' }), false), null);
 	});
 });
 

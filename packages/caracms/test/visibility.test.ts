@@ -49,7 +49,6 @@ describe('the head on an unlisted or private site (acceptance 6, starter side)',
 		path: '/about',
 		siteUrl: 'https://site.test',
 		media,
-		tagAllowed: true,
 		...patch,
 	});
 

@@ -1,0 +1,34 @@
+---
+/**
+ * The Google tag from Site Settings (its `googleTag`): `GTM-…` writes Tag Manager's snippet,
+ * `G-…` gtag.js's, anything else nothing (the rules: ../head.ts). `<Head>` writes it with
+ * the rest of the page's head; a code route with a `<head>` of its own (a thank-you page, a
+ * 404) puts it there to match the pages caracms renders:
+ *
+ *   <head>
+ *     <GoogleTag />
+ *   </head>
+ *
+ * Only in a production build, never in dev or a preview (`preview`, false by default). Site
+ * Settings is read from the file the build or the preview renders from (read.ts →
+ * renderSourceOf), as `<Head>` reads it, so a build writes the deployed ID.
+ */
+import { join } from 'node:path';
+import { site } from 'virtual:caracms/config';
+import { build } from 'virtual:caracms/public';
+import { googleTagOf, googleTagSnippet } from '../head.ts';
+import { renderSourceOf } from '../read.ts';
+import { SITE_SETTINGS_FILE } from '../reserved.ts';
+
+interface Props {
+	/** The editor's preview: no tag. */
+	preview?: boolean;
+}
+const { preview = false } = Astro.props;
+
+const allowed = build.production && !preview;
+// Read only where the tag may go: dev and a preview never write it.
+const tag = allowed ? googleTagOf(await renderSourceOf(Astro.locals).readText(join(site.root, SITE_SETTINGS_FILE)), true) : null;
+---
+
+{tag && <Fragment set:html={googleTagSnippet(tag)} />}

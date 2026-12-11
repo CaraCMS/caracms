@@ -101,7 +101,7 @@ describe('the page number on every block (Decision 12)', () => {
 describe('" — page N" in the title (Decision 16, Acceptance 18)', () => {
 	const settings = JSON.stringify({ title: 'Site Settings', brand: { name: 'CaraCMS' } });
 	const page = (title: string, seo?: Record<string, unknown>): PageDocument => ({ title, blocks: [], ...(seo ? { seo } : {}) }) as PageDocument;
-	const input = (patch: Partial<HeadInput>): HeadInput => ({ document: page('Journal'), settingsText: settings, path: '/journal/page/2', siteUrl: 'https://site.test', media: { kind: 'ready', settings: { ...MEMORY_MEDIA, memory: false } }, tagAllowed: false, ...patch });
+	const input = (patch: Partial<HeadInput>): HeadInput => ({ document: page('Journal'), settingsText: settings, path: '/journal/page/2', siteUrl: 'https://site.test', media: { kind: 'ready', settings: { ...MEMORY_MEDIA, memory: false } }, ...patch });
 
 	test('page 2 onwards: after the title, before the brand', () => {
 		assert.equal(headOf(input({ listPage: 2 })).title, 'Journal — page 2 · CaraCMS');

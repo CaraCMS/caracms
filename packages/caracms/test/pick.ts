@@ -295,6 +295,12 @@ const AREAS: Area[] = [
 		tests: ['m6-editor.browser.test.ts', 'media-alt.browser.test.ts', 'm5a-screens.browser.test.ts', 'mockup-m6.visual.test.ts'],
 	},
 	{
+		// The head's rules are checked by the slow unit files (head.test.ts, site-build-variants), which always run; this is the editor's side of them.
+		area: "the page's head",
+		src: ['components/Head.astro', 'components/GoogleTag.astro'],
+		tests: ['m6-editor.browser.test.ts'],
+	},
+	{
 		area: 'live mode',
 		src: [
 			'live/',

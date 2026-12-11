@@ -67,6 +67,20 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### Unreleased
+
+- **Breaks:** nothing. `<Head>` writes the Google tag as it did, now through the new component.
+- **Shows:** nothing new in the editor. With a Google tag in Site Settings, a production page's
+  source has the same one snippet as before.
+- **Adopt:** `<GoogleTag />` (`caracms/components/GoogleTag.astro`) writes Site Settings' Google
+  tag in a code route's own `<head>` (a thank-you page, a 404 that doesn't render through the
+  page component), by the same rules as `<Head>`: Tag Manager for a `GTM-` ID, gtag.js for a
+  `G-` ID, nothing in dev, a preview (`preview`) or for anything that isn't an ID. A site whose
+  layout or code routes hand-roll the tag (importing `content/site-settings.json` and pasting
+  the snippet) can switch to it: delete the copy, drop in `<GoogleTag />`, and check a
+  production build's code route carries one snippet, not two. The caracms-blocks skill has the
+  example.
+
 ### 0.27.0
 
 - **Breaks:** nothing. A site that isn't on Starlight needs nothing beyond the steps.

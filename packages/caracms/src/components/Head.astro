@@ -8,7 +8,8 @@
  *   </Head>
  *
  * It writes `<title>`, the description, the canonical link, `og:` and `twitter:` tags,
- * the tab icon and the Google tag (the rules: ../head.ts). The tab icon is the one
+ * the tab icon and the Google tag (the rules: ../head.ts; the tag through GoogleTag.astro,
+ * which a site's own code routes use too). The tab icon is the one
  * uploaded in Site Settings, so the person who sets it there sees it on the site as well
  * as in the editor; the `icon` slot is what the site shows until one is uploaded. Site Settings is read from the file the
  * build or the preview renders from (read.ts → renderSourceOf), so a preview shows the
@@ -20,10 +21,11 @@ import { site } from 'virtual:caracms/config';
 import { build } from 'virtual:caracms/public';
 import { documentAddress } from '../content.ts';
 import type { PageProps } from '../document.ts';
-import { googleTagSnippet, headOf, withoutHtml } from '../head.ts';
+import { headOf, withoutHtml } from '../head.ts';
 import { readMediaConfig } from '../media.ts';
 import { renderSourceOf } from '../read.ts';
 import { SITE_SETTINGS_FILE } from '../reserved.ts';
+import GoogleTag from './GoogleTag.astro';
 
 /** The page component's props; `data` (its own fields) and `settings` aren't needed here. */
 // Edit in context: the page's contexts too, so `<Head {...Astro.props}>` and a site's own subset both fit.
@@ -48,7 +50,6 @@ const head = headOf({
 	path: preview ? await previewPath() : withoutHtml(Astro.url.pathname),
 	siteUrl: preview ? null : build.siteUrl,
 	media: readMediaConfig(),
-	tagAllowed: build.production && !preview,
 	listPage,
 	titleSeparator: site.titleSeparator,
 	titleFallback: site.titleFallback,
@@ -68,4 +69,4 @@ const head = headOf({
 {head.image?.height && <meta property="og:image:height" content={String(head.image.height)} />}
 <meta name="twitter:card" content={head.twitterCard} />
 {head.icon ? <link rel="icon" href={head.icon} /> : <slot name="icon" />}
-{head.googleTag && <Fragment set:html={googleTagSnippet(head.googleTag)} />}
+<GoogleTag preview={preview} />

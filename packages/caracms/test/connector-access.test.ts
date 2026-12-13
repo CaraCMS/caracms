@@ -143,8 +143,8 @@ describe('ending a key, and who is on the list (acceptance 6, 7, 8, 9)', () => {
 	test("9: an address that only the agency's domain entry matches works; its key ended in the cloud, it stops, with the site's list untouched", async () => {
 		const w = await connectorWorld(s);
 		const listBefore = [...w.allow];
-		assert.ok(w.allow.includes('@agency.example') && !w.allow.includes('dev@agency.example'));
-		const key = w.cloud.issue('dev@agency.example');
+		assert.ok(w.allow.includes('@agency.example.org') && !w.allow.includes('dev@agency.example.org'));
+		const key = w.cloud.issue('dev@agency.example.org');
 		assert.equal((await rpc(w, key, 'tools/list')).status, 200);
 		w.cloud.rows[0]!.endedAt = w.clock.t;
 		w.clock.t += 70_000;

@@ -116,7 +116,7 @@ export async function connectorWorld(s: CreateSite, options: { selfHosted?: bool
 	const rt = await createLiveRuntime({ site: s.site, settings: { ...liveSettings, timings: { ...liveSettings.timings, ...options.timings } }, backend, redis, now, log: () => {}, runningCommit: () => running.value });
 	const ed = await createLiveEditor(rt, { log: () => {}, sleep: async () => {}, schedule: () => () => {} });
 	const cloud = new FakeKeyCloud(now);
-	const allow = options.allow ?? ['aoife@example.com', 'ciaran@example.com', '@agency.example'];
+	const allow = options.allow ?? ['aoife@example.com', 'ciaran@example.com', '@agency.example.org'];
 	const lines: string[] = [];
 	const ip = { value: '203.0.113.5' as string | null };
 	const warned = new Set<string>();

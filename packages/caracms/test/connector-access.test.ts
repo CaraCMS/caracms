@@ -194,6 +194,44 @@ describe('the cloud being away or refusing the site (acceptance 11, 12, 13)', ()
 		assert.equal(checks(w), 1, "the cloud's refusals recorded nothing: the one check that counted was the answer");
 	});
 
+	test("12b: a refusal the cloud answers in a sentence of its own is carried to the setup page and the 503, and never blamed on the cloud not answering; a 5xx and a dead cloud keep the usual words", async () => {
+		const w = await connectorWorld(s);
+		const key = w.cloud.issue(AOIFE);
+		const sentence = "This site's team is switched off. Ask CaraCMS to switch it back on.";
+		w.cloud.state = { error: 'team_off', message: sentence, status: 403 };
+		const page = await setup(w);
+		assert.equal(page.status, 200);
+		assert.equal(page.body.state, 'unavailable');
+		assert.equal(page.body.reason, sentence);
+		assert.equal(page.body.message, sentence);
+		const made = await setup(w, { action: 'make', label: 'Laptop' });
+		assert.equal(made.status, 503);
+		assert.equal(made.body.error, sentence);
+		const call = await rpc(w, key, 'tools/list');
+		assert.equal(call.status, 503, 'a refusal is still never "that key is refused"');
+		assert.ok(call.body.error.includes(sentence));
+		assert.doesNotMatch(call.body.error, /couldn't be reached/);
+		assert.ok(!w.lines.some((line) => line.includes(key)), 'no key in the log');
+		// Nothing was answered, or the cloud answered with a server error: today's words, and no reason.
+		for (const state of ['down', { error: 'internal', message: 'Something broke on our side.', status: 500 }] as const) {
+			w.cloud.state = state;
+			const away = await setup(w);
+			assert.equal(away.body.state, 'unavailable');
+			assert.equal(away.body.reason, undefined);
+			assert.match(away.body.message, /couldn't be reached/);
+			const down = await rpc(w, key, 'tools/list');
+			assert.equal(down.status, 503);
+			assert.match(down.body.error, /couldn't be reached/);
+			assert.ok(!down.body.error.includes('Something broke'));
+		}
+		// The site's own key refused stays the developer's: no reason on the page.
+		w.cloud.state = { error: 'revoked_key', message: 'That key was revoked.', status: 401 };
+		assert.equal((await setup(w)).body.reason, undefined);
+		w.cloud.state = 'up';
+		assert.equal((await setup(w)).body.state, 'ready');
+		assert.equal((await rpc(w, key, 'tools/list')).status, 200);
+	});
+
 	test('13: a self-hosted site has no setup page to make a key on (it says the connector needs the Cloud), and the address answers 404', async () => {
 		const w = await connectorWorld(s, { selfHosted: true });
 		const page = await setup(w);

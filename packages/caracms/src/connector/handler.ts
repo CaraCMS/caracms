@@ -35,7 +35,7 @@ import { bearerOf } from '../live/auth/keys.ts';
 import { isCloudRefusal } from '../live/cloud.ts';
 import type { LiveEditor } from '../live/editor.ts';
 import type { Person } from '../live/messages.ts';
-import { CONNECTOR_KEY_SHAPE, withoutConnectorKeys, type ConnectorKeys } from './keys.ts';
+import { CONNECTOR_KEY_SHAPE, cloudSentence, withoutConnectorKeys, type ConnectorKeys } from './keys.ts';
 import { connectorServer, type ToolsContext } from './tools.ts';
 import { dropPage, LINK_BUSY, LINK_ENDED, tokenFromPath, uploadLinks, type UploadLinks } from './upload-link.ts';
 
@@ -205,9 +205,13 @@ export function createConnector(deps: ConnectorDeps): Connector {
 		const email = person.email.toLowerCase();
 		const unavailable = (error: unknown) => {
 			if (!isCloudRefusal(error)) log(`[connector] setup failed: ${error instanceof Error ? error.message : String(error)}`);
-			// The site's own key refused is the developer's to fix, and says nothing a person here can act on.
-			const message = isCloudRefusal(error) && !['unknown_key', 'revoked_key', 'team_off', 'unreachable'].includes(error.error) ? error.message : "CaraCMS Cloud couldn't be reached, so keys can't be made or listed right now. Try again in a minute.";
-			return { message, status: isCloudRefusal(error) && ['bad_label', 'not_found'].includes(error.error) ? 400 : 503 };
+			// A refusal the cloud answered with its own sentence (the team is switched off) is shown as it came; the page
+			// would otherwise blame the cloud for not answering. The site's own key refused is the developer's to fix, and
+			// says nothing a person here can act on, so it reads as the cloud not being reached.
+			const reason = cloudSentence(error);
+			const badRequest = isCloudRefusal(error) && ['bad_label', 'not_found'].includes(error.error);
+			const message = reason ?? (badRequest && isCloudRefusal(error) ? error.message : "CaraCMS Cloud couldn't be reached, so keys can't be made or listed right now. Try again in a minute.");
+			return { message, reason, status: badRequest ? 400 : 503 };
 		};
 		try {
 			if (request.method === 'GET') return json(200, { ...base, state: 'ready', keys: await keys.list(email) } satisfies ConnectorSetupResponse);
@@ -238,8 +242,8 @@ export function createConnector(deps: ConnectorDeps): Connector {
 			}
 			return json(400, { error: 'action must be "make" (with a label) or "end" (with an id).' });
 		} catch (error) {
-			const { message, status } = unavailable(error);
-			if (request.method === 'GET') return json(200, { ...base, state: 'unavailable', message, keys: [] } satisfies ConnectorSetupResponse);
+			const { message, reason, status } = unavailable(error);
+			if (request.method === 'GET') return json(200, { ...base, state: 'unavailable', message, ...(reason ? { reason } : {}), keys: [] } satisfies ConnectorSetupResponse);
 			return json(status, { error: message, code: 'unavailable' });
 		}
 	};

@@ -56,6 +56,19 @@ export interface ConnectorKeyRow {
 
 export const CONNECTOR_UNAVAILABLE = "The connector can't check keys right now, because CaraCMS Cloud couldn't be reached. Try again in a minute.";
 
+/**
+ * The cloud's own sentence when it answered a refusal that a person can read (the team is
+ * switched off, say), or null: nothing answered (unreachable, timed out, not the API's
+ * shape), an answer of 5xx, or the site's own key refused (`unknown_key`, `revoked_key`:
+ * the developer's to fix, and nothing a person here can act on). Never holds a key: the
+ * cloud's sentences don't, and the site's key is only ever sent in a header.
+ */
+export function cloudSentence(error: unknown): string | null {
+	if (!isCloudRefusal(error) || error.status === null || error.status >= 500) return null;
+	if (['unreachable', 'unknown_key', 'revoked_key'].includes(error.error)) return null;
+	return error.message.trim() || null;
+}
+
 export type KeyAnswer = { kind: 'ok'; id: string; email: string } | { kind: 'refused' } | { kind: 'unavailable'; message: string };
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
@@ -103,7 +116,8 @@ export function connectorKeys(connection: CloudConnection, options: { memoryMs: 
 			} catch (error) {
 				// Unreachable, or the site's own key refused: neither says anything about this key.
 				log(`connector: the key check didn't get an answer (${isCloudRefusal(error) ? error.error : error instanceof Error ? error.message : String(error)})`);
-				return { kind: 'unavailable', message: CONNECTOR_UNAVAILABLE };
+				const sentence = cloudSentence(error);
+				return { kind: 'unavailable', message: sentence ? `The connector can't check keys right now. ${sentence}` : CONNECTOR_UNAVAILABLE };
 			}
 			if (answer.ok !== true) return answer.ok === false ? { kind: 'refused' } : { kind: 'unavailable', message: CONNECTOR_UNAVAILABLE };
 			const id = text(answer.id);

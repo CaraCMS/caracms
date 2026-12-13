@@ -405,7 +405,7 @@ export function ConnectStage() {
 					<Icon name="warn" />
 					<div>
 						<b>Your keys can’t be shown or made just now.</b>
-						<p>CaraCMS Cloud isn’t answering, and Claude can’t use your keys until it does. The editor itself works as usual.</p>
+						<p>{setup.reason ?? 'CaraCMS Cloud isn’t answering, and Claude can’t use your keys until it does.'} The editor itself works as usual.</p>
 						<div className="acts">
 							<button type="button" className="btn sm" data-act="retry" disabled={busy === 'load'} onClick={() => void connect.load()}>
 								<Icon name="refresh" size="sm" />

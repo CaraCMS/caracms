@@ -97,12 +97,15 @@ export class CloudRefusal extends Error {
 	readonly installUrl: string | null;
 	/** For `unreachable`, what happened, for a log line (never a secret): `timed out`, `answered HTTP 502`… */
 	readonly detail: string | null;
-	constructor(error: string, message: string, installUrl: string | null = null, detail: string | null = null) {
+	/** The HTTP status of an answer that carried the cloud's own `{ error, message }`; null for `unreachable` and the package's own refusals. */
+	readonly status: number | null;
+	constructor(error: string, message: string, installUrl: string | null = null, detail: string | null = null, status: number | null = null) {
 		super(message);
 		this.name = 'CloudRefusal';
 		this.error = error;
 		this.installUrl = installUrl;
 		this.detail = detail;
+		this.status = status;
 	}
 }
 
@@ -138,7 +141,7 @@ export async function cloudCall(connection: CloudConnection, method: 'GET' | 'PO
 	if (!res.ok) {
 		const { error, message, installUrl } = object;
 		if (typeof error !== 'string' || typeof message !== 'string' || !message.trim()) throw unreachable(`answered HTTP ${res.status} without a reason`);
-		throw new CloudRefusal(error, message, typeof installUrl === 'string' && /^https:\/\//i.test(installUrl) ? installUrl : null);
+		throw new CloudRefusal(error, message, typeof installUrl === 'string' && /^https:\/\//i.test(installUrl) ? installUrl : null, null, res.status);
 	}
 	return object;
 }

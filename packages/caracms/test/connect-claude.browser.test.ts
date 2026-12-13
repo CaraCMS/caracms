@@ -190,6 +190,27 @@ describe('Connect Claude', { skip: browserSkip }, () => {
 		}
 	});
 
+	test("when the cloud answers a refusal of its own the page shows its sentence, not that the cloud isn't answering", async () => {
+		const { site } = live;
+		const sentence = "This site's team is switched off. Ask CaraCMS to switch it back on.";
+		live.cloud.state = { error: 'team_off', message: sentence, status: 403 };
+		const context = await signedIn(browser, site, AOIFE);
+		try {
+			const page = await openAdmin(context, site, '/admin/connect');
+			await page.waitForSelector(`${STAGE} [data-connect="unavailable"]`);
+			const note = (await page.textContent(`${STAGE} [data-connect="unavailable"]`)) ?? '';
+			assert.ok(note.includes(sentence), note);
+			assert.doesNotMatch(note, /isn’t answering/);
+			assert.match(note, /The editor itself works as usual/);
+			live.setCloud('up');
+			await page.click(`${STAGE} [data-act="retry"]`);
+			await page.waitForSelector(`${STAGE} [data-connect="make"]`);
+		} finally {
+			live.setCloud('up');
+			await context.close();
+		}
+	});
+
 	test('Back and Esc both leave the page for the document it was opened over', async () => {
 		const { site } = live;
 		const context = await signedIn(browser, site, AOIFE);

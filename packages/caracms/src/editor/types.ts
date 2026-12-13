@@ -1257,8 +1257,11 @@ export interface ConnectorKeyView {
  * GET /_caracms/connector, and the 200 of its POST (`{ action: 'make', label }` or
  * `{ action: 'end', id }`). `state`: `ready` (keys can be made), `self-hosted` (the site
  * isn't on CaraCMS Cloud, so it has no connector), `backup` (the shared backup account gets
- * no key), `unavailable` (the cloud couldn't be asked). `message` goes with every state but
- * `ready`. `made`: only on the answer to `make`, the one time the key is shown.
+ * no key), `unavailable` (the cloud couldn't be asked, or answered a refusal). `message` goes
+ * with every state but `ready`. `reason`: only with `unavailable`, when the cloud answered a
+ * refusal in a sentence of its own (the team is switched off), shown as it came in place of
+ * "CaraCMS Cloud isn't answering"; absent when nothing answered.
+ * `made`: only on the answer to `make`, the one time the key is shown.
  */
 export interface ConnectorSetupResponse {
 	state: 'ready' | 'self-hosted' | 'backup' | 'unavailable';
@@ -1268,6 +1271,7 @@ export interface ConnectorSetupResponse {
 	site: string;
 	you: string;
 	message?: string;
+	reason?: string;
 	keys: ConnectorKeyView[];
 	made?: { id: string; key: string; label: string };
 }

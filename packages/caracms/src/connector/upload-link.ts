@@ -62,6 +62,17 @@ export function uploadLinks(redis: RedisClient, now: () => number = Date.now, pr
 			return null;
 		}
 	};
+	/** Runs one at a time per key, in the order asked. */
+	const waiting = new Map<string, Promise<unknown>>();
+	const alone = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+		const run = (waiting.get(key) ?? Promise.resolve()).then(fn);
+		const tail = run.catch(() => undefined);
+		waiting.set(key, tail);
+		void tail.then(() => {
+			if (waiting.get(key) === tail) waiting.delete(key);
+		});
+		return run;
+	};
 	return {
 		async make(email) {
 			const token = randomBytes(32).toString('base64url');
@@ -81,39 +92,45 @@ export function uploadLinks(redis: RedisClient, now: () => number = Date.now, pr
 			const life = Math.max(1000, r.expiresAt - now());
 			const busyKey = `${r.key}:busy`;
 			const countKey = `${r.key}:count`;
-			// Each arriving file is a member of two sets, so a place can be given back by name
-			// from whichever server took it.
-			const id = randomBytes(9).toString('base64url');
-			await redis.sadd(busyKey, id);
-			// A server that dies mid-file must not hold a place for good.
-			await redis.pexpire(busyKey, Math.min(life, 5 * 60_000));
-			const leave = async () => {
-				await redis.srem(busyKey, id);
-			};
-			if ((await redis.smembers(busyKey)).length > UPLOAD_LINK_AT_ONCE) {
-				await leave();
-				return 'busy';
-			}
-			await redis.sadd(countKey, id);
-			await redis.pexpire(countKey, life);
-			const giveBack = async () => {
-				await redis.srem(countKey, id);
-			};
-			if ((await redis.smembers(countKey)).length > UPLOAD_LINK_FILES) {
-				await giveBack();
-				await leave();
-				return 'ended';
-			}
-			let finished = false;
-			return {
-				email: r.email,
-				async done(kept) {
-					if (finished) return;
-					finished = true;
-					if (!kept) await giveBack();
+			// Adding a place and counting the places are two calls to Redis, so files arriving at the
+			// same instant would each add before any counted, and all be told "busy". One file at a time
+			// takes its place and counts (in this server; two servers are only ever both running for a
+			// deploy, and there the worst case is still a file told to try again).
+			return alone(busyKey, async () => {
+				// Each arriving file is a member of two sets, so a place can be given back by name
+				// from whichever server took it.
+				const id = randomBytes(9).toString('base64url');
+				await redis.sadd(busyKey, id);
+				// A server that dies mid-file must not hold a place for good.
+				await redis.pexpire(busyKey, Math.min(life, 5 * 60_000));
+				const leave = async () => {
+					await redis.srem(busyKey, id);
+				};
+				if ((await redis.smembers(busyKey)).length > UPLOAD_LINK_AT_ONCE) {
 					await leave();
-				},
-			};
+					return 'busy' as const;
+				}
+				await redis.sadd(countKey, id);
+				await redis.pexpire(countKey, life);
+				const giveBack = async () => {
+					await redis.srem(countKey, id);
+				};
+				if ((await redis.smembers(countKey)).length > UPLOAD_LINK_FILES) {
+					await giveBack();
+					await leave();
+					return 'ended' as const;
+				}
+				let finished = false;
+				return {
+					email: r.email,
+					async done(kept: boolean) {
+						if (finished) return;
+						finished = true;
+						if (!kept) await giveBack();
+						await leave();
+					},
+				};
+			});
 		},
 	};
 }

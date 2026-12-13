@@ -104,6 +104,21 @@ describe('finding and seeing (acceptance 42, 43)', () => {
 		assert.equal((await tool(w, key, 'caracms_view_image', { key: '../etc/passwd' })).error, true);
 		assert.equal((await tool(w, key, 'caracms_view_image', { key: 'uploads/ffffffffffff/none.png' })).error, true);
 	});
+
+	test('43b: when the image host cannot make the small copy (it fails, or answers 502), the model is told the image itself is fine, not that something broke', async () => {
+		for (const mediaFetch of [(async () => { throw new TypeError('fetch failed'); }) as typeof fetch, (async () => new Response('bad gateway', { status: 502 })) as typeof fetch]) {
+			const w = await connectorWorld(s, { mediaFetch });
+			const key = w.cloud.issue(AOIFE);
+			const link = await linkFor(w, key);
+			const png = (await (await send(w, link, fresh(), `nocopy-${stamp}.png`)).json()) as { key: string };
+			const seen = await tool(w, key, 'caracms_view_image', { key: png.key });
+			assert.equal(seen.error, true);
+			assert.match(seen.text, /fine and safe in the media library/);
+			assert.match(seen.text, /small copy/);
+			assert.match(seen.text, /Try again in a minute, or carry on without seeing it/);
+			assert.doesNotMatch(seen.text, /didn't work|fetch failed|502/);
+		}
+	});
 });
 
 describe('the upload link (acceptance 44 to 50)', () => {
@@ -268,5 +283,19 @@ describe('the upload link (acceptance 44 to 50)', () => {
 		const burst = await Promise.all(Array.from({ length: 5 }, (_, i) => send(w, link, fresh(), `burst-${stamp}-${i}.png`)));
 		const statuses = burst.map((r) => r.status);
 		assert.ok(statuses.every((st) => st === 201 || st === 429), statuses.join());
+	});
+
+	test('50b: three files arriving at the very same instant: two are taken in, only the third is told to try again', async () => {
+		const w = await connectorWorld(s);
+		const key = w.cloud.issue(AOIFE);
+		const link = await linkFor(w, key);
+		const token = link.split('/').pop()!;
+		const places = w.connector.uploads;
+		const [a, b, c] = await Promise.all([places.enter(token), places.enter(token), places.enter(token)]);
+		const taken = [a, b, c].filter((x) => typeof x === 'object');
+		assert.equal(taken.length, 2, JSON.stringify([a, b, c].map((x) => (typeof x === 'object' ? 'in' : x))));
+		assert.deepEqual([a, b, c].filter((x) => typeof x === 'string'), ['busy']);
+		for (const t of taken) await (t as { done(kept: boolean): Promise<void> }).done(false);
+		assert.equal(typeof (await places.enter(token)), 'object', 'and the places were given back');
 	});
 });

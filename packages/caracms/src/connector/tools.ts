@@ -346,8 +346,9 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 				} else if (Array.isArray(value)) value.forEach((v, i) => walk(v, path ? `${path}.${i}` : String(i), found));
 				else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) if (k !== '$schema') walk(v, path ? `${path}.${k}` : k, found);
 			};
+			// Every document is checked even once the limit is reached, so the answer can say how many matched in all.
+			let matched = 0;
 			for (const d of documents) {
-				if (results.length >= max) break;
 				const text = await source.readText(join(site.root, d.file));
 				if (text === null) continue;
 				let parsed: unknown;
@@ -364,10 +365,17 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 					const at = Math.max(0, value.toLowerCase().indexOf(words[0]!) - 60);
 					matches.push({ where, text: `${at > 0 ? '…' : ''}${value.slice(at, at + 200)}${value.length > at + 200 ? '…' : ''}` });
 				});
-				if (matches.length) results.push({ collection: d.collection, path: d.path, title: d.title, ...(d.url ? { address: `${origin}${d.url}` } : {}), editor: editorLink(d, documents), matches });
+				if (!matches.length) continue;
+				matched += 1;
+				if (results.length < max) results.push({ collection: d.collection, path: d.path, title: d.title, ...(d.url ? { address: `${origin}${d.url}` } : {}), editor: editorLink(d, documents), matches });
 			}
-			log(`search query=${logValue(query)} results=${results.length}`);
-			return ok({ results, note: 'In "where", blocks.2.heading is the field "heading" of the block at position 2.' });
+			log(`search query=${logValue(query)} results=${results.length} matched=${matched}`);
+			return ok({
+				results,
+				matched_documents: matched,
+				...(matched > results.length ? { cut_short: `Showing ${results.length} of ${matched} matching documents. To see the rest, add more words to narrow the search, or raise "limit" (up to 50).` } : {}),
+				note: 'In "where", blocks.2.heading is the field "heading" of the block at position 2.',
+			});
 		}),
 	);
 
@@ -632,8 +640,18 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 			if (isFileKey(key) || !isResizable(key)) {
 				return ok({ key, name: fileName, type: meta.contentType ?? key.split('.').pop(), shown: false, note: isFileKey(key) ? "This is a file, not a picture, so it can't be shown." : "This kind of image (SVG or GIF) can't be shown here." });
 			}
-			const response = await (ctx.media?.fetch ?? fetch)(imageUrl(side.signing, key, { width: 1024, height: 1024, resize: 'fit' }), { signal: AbortSignal.timeout(20_000) });
-			if (!response.ok) return fail(`The image host couldn't make a copy of ${fileName} (it answered ${response.status}).`);
+			// The image is fine and in the library when only the small copy fails: say so, and don't count it as the person's failure.
+			const noCopy = (why: string) => {
+				log(`view_image no copy ${logValue(key)}: ${why}`);
+				return fail(`${fileName} is fine and safe in the media library; only a small copy to look at couldn't be made right now. Try again in a minute, or carry on without seeing it.`);
+			};
+			let response: Response;
+			try {
+				response = await (ctx.media?.fetch ?? fetch)(imageUrl(side.signing, key, { width: 1024, height: 1024, resize: 'fit' }), { signal: AbortSignal.timeout(20_000) });
+			} catch (error) {
+				return noCopy(error instanceof Error ? error.message : String(error));
+			}
+			if (!response.ok) return noCopy(`answered ${response.status}`);
 			const bytes = Buffer.from(await response.arrayBuffer());
 			if (bytes.byteLength > 4_000_000) return fail(`The copy of ${fileName} came back too large to show.`);
 			return {

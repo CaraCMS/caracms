@@ -159,6 +159,21 @@ describe('reading and finding (acceptance 20, 21, 22, 23)', () => {
 		assert.deepEqual(both.value.results.map((r: any) => r.path).sort(), ['about', 'card', 'index'], 'the draft and what is live');
 	});
 
+	test('21b: a search that finds more than its limit says how many matched in all, and how to see the rest; one that is not cut short says nothing of the kind', async () => {
+		const w = await connectorWorld(s);
+		const key = w.cloud.issue(AOIFE);
+		const all = await tool(w, key, 'caracms_search', { query: 'plain words' });
+		assert.ok(all.value.results.length >= 2, JSON.stringify(all.value));
+		assert.equal(all.value.matched_documents, all.value.results.length);
+		assert.equal('cut_short' in all.value, false);
+		const cut = await tool(w, key, 'caracms_search', { query: 'plain words', limit: 1 });
+		assert.equal(cut.value.results.length, 1);
+		assert.equal(cut.value.matched_documents, all.value.results.length, 'the count is of all of them, not of what is shown');
+		assert.match(cut.value.cut_short, new RegExp(`Showing 1 of ${all.value.results.length} matching documents`));
+		assert.match(cut.value.cut_short, /narrow/);
+		assert.match(cut.value.cut_short, /"limit" \(up to 50\)/);
+	});
+
 	test('22: reading a document gives it as the editor has it now: a waiting autosave shows, not what is live', async () => {
 		const w = await connectorWorld(s);
 		const key = w.cloud.issue(AOIFE);

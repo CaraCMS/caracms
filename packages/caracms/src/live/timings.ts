@@ -45,6 +45,8 @@ export interface LiveTimings {
 	keepDelayMs: number;
 	/** Redis diet Decision 10: …and never later than this after the first change not yet sent (/admin passes it to the page). */
 	keepCapMs: number;
+	/** How long a connector key's "yes" from CaraCMS Cloud is remembered, per process. A key ended in the cloud stops within this. */
+	connectorKeyMs: number;
 }
 
 export const DEFAULT_TIMINGS: LiveTimings = {
@@ -68,4 +70,5 @@ export const DEFAULT_TIMINGS: LiveTimings = {
 	slowPollMs: 30_000,
 	keepDelayMs: 3000,
 	keepCapMs: 15_000,
+	connectorKeyMs: 60_000,
 };

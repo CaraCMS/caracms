@@ -5,8 +5,9 @@
  *
  * - **Let through**: the sign-in pages, exactly (`/admin/login` and its own subpages,
  *   letters and hyphens only, no encoding), `POST /_caracms/github` (the webhook,
- *   which checks GitHub's signature instead, Decision 14), and `POST /_caracms/form`
- *   (the public forms' endpoint, M6 Decision 5: anyone, from anywhere).
+ *   which checks GitHub's signature instead, Decision 14), `POST /_caracms/form`
+ *   (the public forms' endpoint, M6 Decision 5: anyone, from anywhere), and the connector's
+ *   two doors (`isConnectorDoor`), which check a connector key or an upload link's token.
  * - **Every write** (any method but GET and HEAD) **also requires the same origin**
  *   (request.ts → isSameOrigin), else 403, checked before the session.
  * - **No session**: a page (`/admin…`) redirects to sign-in with `next`; an API
@@ -70,9 +71,20 @@ const LOGIN_RE = /^\/admin\/login(?:\/[a-z-]+)?\/?$/;
 /** The sign-in pages, the webhook and the form endpoint: reached with no session. */
 export function isLetThrough(rawPathname: string, method: string): boolean {
 	if (LOGIN_RE.test(rawPathname)) return true;
+	if (isConnectorDoor(rawPathname, method)) return true;
 	if (method !== 'POST') return false;
 	return rawPathname === '/_caracms/github' || rawPathname === '/_caracms/github/' || isFormEndpoint(rawPathname);
 }
+
+/**
+ * The connector's two doors, which do their own check and read no cookie: `/_caracms/mcp`
+ * exactly, with any method (it answers 405 to all but POST, never a sign-in refusal), and
+ * the upload link `/_caracms/mcp/upload/<token>` for GET and POST. Nothing else under
+ * `/_caracms/mcp` is let through: a key in the address reaches no route.
+ */
+const UPLOAD_LINK_RE = /^\/_caracms\/mcp\/upload\/[A-Za-z0-9_-]{43}\/?$/;
+export const isConnectorDoor = (rawPathname: string, method: string): boolean =>
+	rawPathname === '/_caracms/mcp' || rawPathname === '/_caracms/mcp/' || ((method === 'GET' || method === 'POST') && UPLOAD_LINK_RE.test(rawPathname));
 
 /** `/_caracms/form`, exactly (a trailing slash allowed, no encoding): public in every mode (M6 Decision 5). */
 export const isFormEndpoint = (rawPathname: string): boolean => rawPathname === '/_caracms/form' || rawPathname === '/_caracms/form/';

@@ -471,7 +471,8 @@ describe('sign-in on a private site (acceptance 12, 13, 14, 18)', () => {
 });
 
 describe('the guard and a reader (acceptance 15, 16, 29)', () => {
-	const concrete = EDITOR_ROUTES.map((route) => route.pattern.replace('[...path]', 'x'));
+	// The connector's address answers by its own key check, not by a session, so the guard lets it through for anyone.
+	const concrete = EDITOR_ROUTES.map((route) => route.pattern.replace('[...path]', 'x')).filter((path) => path !== '/_caracms/mcp');
 
 	test('every route in EDITOR_ROUTES is refused to a reader, 403, with the editor not loaded', async () => {
 		const r = rig();

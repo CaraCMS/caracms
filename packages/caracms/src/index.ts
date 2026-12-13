@@ -147,6 +147,11 @@ export const EDITOR_ROUTES = [
 	{ pattern: '/_caracms/discard', entrypoint: 'editor/routes/discard.ts' },
 	// M6 Decision 9: the inbox, both modes (the guard's prefix rule covers it in live mode).
 	{ pattern: '/_caracms/submissions/[...path]', entrypoint: 'editor/routes/submissions.ts' },
+	// The connector, live mode on a Cloud site (local mode: 404): the setup page's keys, the MCP server an AI
+	// tool calls with a connector key, and its upload link. The last two do their own check (the guard lets them through).
+	{ pattern: '/_caracms/connector', entrypoint: 'editor/routes/connector.ts' },
+	{ pattern: '/_caracms/mcp', entrypoint: 'editor/routes/mcp.ts' },
+	{ pattern: '/_caracms/mcp/upload/[token]', entrypoint: 'editor/routes/mcp-upload.ts' },
 ] as const;
 
 /**

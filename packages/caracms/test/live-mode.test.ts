@@ -211,6 +211,7 @@ describe('the timings (Decisions 4, 5, 8, 9, 12, 13) and who may change them', (
 			slowPollMs: 30_000, // …to a poll every 30 s
 			keepDelayMs: 3000, // Redis diet Decision 10: a keep 3 s after the last change…
 			keepCapMs: 15_000, // …and at most 15 s after the first unsent one
+			connectorKeyMs: 60_000, // a connector key that checked out is remembered for a minute
 		});
 	});
 

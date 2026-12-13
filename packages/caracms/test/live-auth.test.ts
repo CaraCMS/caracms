@@ -625,8 +625,8 @@ describe('Verify 2: the guard', () => {
 				const label = `${path} (${name}): ${sent}`;
 				assert.equal(isGuardedPath(new URL(`${ORIGIN}${sent}`).pathname), true, label);
 				const result = guard(new Request(`${ORIGIN}${sent}`, { method: 'GET' }), s.auth);
-				// The sign-in pages, exactly as written, are the one thing let through.
-				if (sent === path && path.startsWith('/admin/login')) continue;
+				// The sign-in pages, exactly as written, are let through; so is the connector's address, which checks a key of its own.
+				if (sent === path && (path.startsWith('/admin/login') || path === '/_caracms/mcp')) continue;
 				assert.equal(result.kind, 'respond', label);
 				if (result.kind !== 'respond') continue;
 				if (path.startsWith('/admin')) {

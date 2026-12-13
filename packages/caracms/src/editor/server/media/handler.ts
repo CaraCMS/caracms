@@ -92,8 +92,8 @@ export interface MediaContext {
 	fetch?: typeof fetch;
 }
 
-/** The image side, ready: the library and the signing settings. */
-function images(ctx: MediaContext): { library: Library; signing: MediaSettings; memory?: boolean } | Response {
+/** The image side, ready: the library and the signing settings. Also what the connector's image tools and upload link use. */
+export function images(ctx: MediaContext): { library: Library; signing: MediaSettings; memory?: boolean } | Response {
 	const config = readImagesConfig(ctx.env ?? process.env, ctx.production);
 	if (config.kind === 'unset') return json(503, { error: config.message, code: 'media-unset', missing: config.missing } satisfies MediaUnset);
 	if (config.kind === 'memory') return { library: libraryFor('memory', () => memoryMedia().bucket), signing: config.signing, memory: true };

@@ -338,6 +338,8 @@ export const ENDPOINTS = {
 	slotDefault: '/_caracms/slot-default',
 	// M5b Phase 2: the media routes, both modes (MEDIA_ENDPOINTS below has each one).
 	media: '/_caracms/media',
+	// The connector's setup page: the signed-in person's keys (live mode on a Cloud site).
+	connector: '/_caracms/connector',
 	// M4 Phase 2 (live mode only; local mode answers 404).
 	status: '/_caracms/status',
 	lock: '/_caracms/lock',
@@ -1233,3 +1235,35 @@ export interface UiState {
 export type CardPicture =
 	| { kind: 'image'; src: string; src2x: string; alt: string; position: string | null }
 	| { kind: 'clip'; src: string; src2x: string; alt: string; duration: number | null };
+
+// ── The connector's setup page ───────────────────────────────────────────────
+
+/** A connector key as its person sees it afterwards: never the key itself. */
+export interface ConnectorKeyView {
+	id: string;
+	label: string;
+	lastFour: string;
+	/** Milliseconds since the epoch. */
+	madeAt: number;
+	lastUsedAt: number | null;
+	endedAt: number | null;
+}
+
+/**
+ * GET /_caracms/connector, and the 200 of its POST (`{ action: 'make', label }` or
+ * `{ action: 'end', id }`). `state`: `ready` (keys can be made), `self-hosted` (the site
+ * isn't on CaraCMS Cloud, so it has no connector), `backup` (the shared backup account gets
+ * no key), `unavailable` (the cloud couldn't be asked). `message` goes with every state but
+ * `ready`. `made`: only on the answer to `make`, the one time the key is shown.
+ */
+export interface ConnectorSetupResponse {
+	state: 'ready' | 'self-hosted' | 'backup' | 'unavailable';
+	/** The connector's address on this site. */
+	address: string;
+	/** The site's name, for the connector's name in Claude. */
+	site: string;
+	you: string;
+	message?: string;
+	keys: ConnectorKeyView[];
+	made?: { id: string; key: string; label: string };
+}

@@ -108,7 +108,7 @@ const AREAS: Area[] = [
 	{
 		area: 'the connector and Connect Claude',
 		src: ['connector/', 'editor/client/connect/', 'editor/client/pane/levels/ConnectLevel.tsx', 'editor/styles/levels/connect.css', 'editor/routes/connector.ts', 'editor/routes/mcp.ts', 'editor/routes/mcp-upload.ts'],
-		tests: [],
+		tests: ['connect-claude.browser.test.ts'],
 	},
 	{
 		area: 'arrange pages and page folders',

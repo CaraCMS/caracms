@@ -1,6 +1,7 @@
 // The connector in-process: a live editor on the in-memory GitHub and Redis with a fake
 // clock, a stand-in for CaraCMS Cloud's key routes, and a small MCP client that calls the
 // connector the way an AI tool does (JSON-RPC over POST, the key in Authorization).
+import { deflateSync } from 'node:zlib';
 import { createConnector, type Connector } from '../../src/connector/handler.ts';
 import { connectorKeys, hashKey } from '../../src/connector/keys.ts';
 import { compileAllowList, matchesAllowList } from '../../src/live/auth/allow.ts';
@@ -11,7 +12,9 @@ import type { LiveSettings } from '../../src/live/mode.ts';
 import { memoryRedis, type MemoryRedis } from '../../src/live/redis.ts';
 import { createLiveRuntime, siteFiles } from '../../src/live/runtime.ts';
 import { DEFAULT_TIMINGS } from '../../src/live/timings.ts';
-import type { CreateSite } from './create-site.ts';
+import { group, list, media, number, richText, select, text, type SiteConfig } from '../../src/config.ts';
+import { makeCreateSite, type CreateSite } from './create-site.ts';
+import { makeMoveSiteConfig, MOVE_FILES } from './move-site.ts';
 
 export const ORIGIN = 'https://site.test';
 export const CLOUD = 'https://cloud.test';
@@ -97,34 +100,41 @@ export interface ConnectorWorld {
 	lines: string[];
 	/** The address the next calls come from. */
 	ip: { value: string | null };
+	/** The commit the running server says it is (null: no deploy to watch, so a publish counts as live). */
+	running: { value: string | null };
+	/** A second server on the same GitHub, Redis and cloud, as during a deploy: its own memory of keys and its own limits. */
+	another(): Connector;
 }
 
-export async function connectorWorld(s: CreateSite, options: { selfHosted?: boolean; allow?: string[] } = {}): Promise<ConnectorWorld> {
+export async function connectorWorld(s: CreateSite, options: { selfHosted?: boolean; allow?: string[]; mediaFetch?: typeof fetch; timings?: Partial<LiveSettings['timings']> } = {}): Promise<ConnectorWorld> {
 	const clock = { t: Date.parse('2026-12-13T10:00:00Z') };
+	const running = { value: null as string | null };
 	const now = () => clock.t;
 	const backend = new MemoryBackend(new Tracker(now), { now });
 	const redis = memoryRedis({ now });
 	backend.seed([...(await siteFiles(s.site)), { path: 'starter/src/Page.astro', contents: 'page\n' }]);
-	const rt = await createLiveRuntime({ site: s.site, settings: liveSettings, backend, redis, now, log: () => {}, runningCommit: () => null });
+	const rt = await createLiveRuntime({ site: s.site, settings: { ...liveSettings, timings: { ...liveSettings.timings, ...options.timings } }, backend, redis, now, log: () => {}, runningCommit: () => running.value });
 	const ed = await createLiveEditor(rt, { log: () => {}, sleep: async () => {}, schedule: () => () => {} });
 	const cloud = new FakeKeyCloud(now);
 	const allow = options.allow ?? ['aoife@example.com', 'ciaran@example.com', '@agency.example'];
 	const lines: string[] = [];
 	const ip = { value: '203.0.113.5' as string | null };
 	const warned = new Set<string>();
-	const connector = createConnector({
-		site: s.site,
-		live: ed,
-		auth: { siteOrigin: ORIGIN, whitelist: { allows: (email) => typeof email === 'string' && matchesAllowList(email, compileAllowList(allow, 'test', () => {}, warned)), reads: () => false } },
-		keys: options.selfHosted ? null : connectorKeys({ key: SITE_KEY, url: CLOUD, fetch: cloud.fetch }, { memoryMs: 60_000, now }),
-		clientIp: () => ip.value,
-		siteName: () => 'The site',
-		media: { env: { CARACMS_MEDIA: 'memory' }, production: false },
-		log: (line) => lines.push(line),
-		now,
-		sleep: async () => {},
-	});
-	return { clock, backend, redis, ed, cloud, connector, allow, lines, ip };
+	const build = (): Connector =>
+		createConnector({
+			site: s.site,
+			live: ed,
+			auth: { siteOrigin: ORIGIN, whitelist: { allows: (email) => typeof email === 'string' && matchesAllowList(email, compileAllowList(allow, 'test', () => {}, warned)), reads: () => false } },
+			keys: options.selfHosted ? null : connectorKeys({ key: SITE_KEY, url: CLOUD, fetch: cloud.fetch }, { memoryMs: 60_000, now }),
+			clientIp: () => ip.value,
+			siteName: () => 'The site',
+			media: { env: { CARACMS_MEDIA: 'memory' }, production: false, ...(options.mediaFetch ? { fetch: options.mediaFetch } : {}) },
+			log: (line) => lines.push(line),
+			now,
+			sleep: async () => {},
+		});
+	const connector = build();
+	return { clock, backend, redis, ed, cloud, connector, allow, lines, ip, running, another: build };
 }
 
 let rpcId = 0;
@@ -167,4 +177,79 @@ export async function tool(w: ConnectorWorld, key: string, name: string, args: R
 		}
 	}
 	return { error: result.isError === true, value, text, content: result.content ?? [] };
+}
+
+/**
+ * The move site with a `card` block holding one of each kind of field a change can be
+ * refused for (a number with a range, a select, rich text with no links, an image, a group
+ * and a list of rows), and a page of that block already in the form saving writes, so a
+ * change that touches one field can be compared byte for byte with the file before it.
+ */
+export const CARD_BLOCK = {
+	component: 'Block.astro',
+	fields: {
+		n: number({ min: 0, max: 10 }),
+		mood: select({ options: ['calm', 'busy'] }),
+		story: richText({ links: false }),
+		photo: media({ only: 'image' }),
+		place: group({ city: text(), street: text() }),
+		team: list({ name: text(), role: text() }),
+	},
+};
+export const CARD_PAGE = `${JSON.stringify(
+	{
+		title: 'Card',
+		blocks: [
+			{ type: 'card', n: 3, mood: 'calm', place: { city: 'Old town', street: 'Main Street' }, team: [{ name: 'Aoife', role: 'Owner' }, { name: 'Ciaran', role: 'Cook' }] },
+			{ type: 'text', heading: 'Second', body: 'Plain words.' },
+		],
+	},
+	null,
+	2,
+)}\n`;
+
+export function makeCardSite(extraFiles: Record<string, string> = {}): CreateSite {
+	return makeCreateSite({
+		repoPath: 'starter',
+		link: false,
+		extend: (c) => {
+			const moved = makeMoveSiteConfig(c);
+			return { ...moved, blocks: { ...moved.blocks, card: CARD_BLOCK } } as SiteConfig;
+		},
+		files: { ...MOVE_FILES, 'content/pages/card.json': CARD_PAGE, ...extraFiles },
+	});
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+	let c = n;
+	for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+	return c >>> 0;
+});
+const crc32 = (bytes: Uint8Array): number => {
+	let c = 0xffffffff;
+	for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff]! ^ (c >>> 8);
+	return (c ^ 0xffffffff) >>> 0;
+};
+const chunk = (type: string, data: Uint8Array): Buffer => {
+	const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+	const out = Buffer.alloc(12 + data.length);
+	out.writeUInt32BE(data.length, 0);
+	body.copy(out, 4);
+	out.writeUInt32BE(crc32(body), 8 + data.length);
+	return out;
+};
+
+/**
+ * A small real PNG, solid colour, so a test can make as many different pictures as it
+ * needs. `declared`: the size the header claims, for a picture that is far too big (the
+ * header only; no pixels follow).
+ */
+export function pngOf(width: number, height: number, [r, g, b]: [number, number, number], declared?: { w: number; h: number }): Buffer {
+	const header = Buffer.alloc(13);
+	header.writeUInt32BE(declared?.w ?? width, 0);
+	header.writeUInt32BE(declared?.h ?? height, 4);
+	header.set([8, 2, 0, 0, 0], 8);
+	const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: width }, () => [r, g, b]).flat())]);
+	const raw = Buffer.concat(Array.from({ length: height }, () => row));
+	return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }

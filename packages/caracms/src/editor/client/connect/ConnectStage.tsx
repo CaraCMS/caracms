@@ -355,6 +355,7 @@ export function ConnectStage() {
 		void connect.load();
 	}, [connect]);
 	const site = setup?.site || brand;
+	// Opened by its address the page starts with the server's answer; opened from the menu it only ever draws in the browser.
 	const address = setup?.address ?? (typeof location === 'undefined' ? '/_caracms/mcp' : `${location.origin}/_caracms/mcp`);
 	const you = setup?.you ?? editor.you?.email ?? '';
 	const host = address.replace(/^https?:\/\//, '').replace(/\/.*$/, '');

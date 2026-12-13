@@ -58,6 +58,7 @@ import {
 	type ViewMode,
 	type WaitingView,
 	type Width,
+	type ConnectorSetupResponse,
 } from '../types.ts';
 import type { MediaOnly } from '../../media-value.ts';
 import { displayName } from '../../live/messages.ts';
@@ -321,6 +322,8 @@ export interface Editor {
 	openArrange(options?: { history?: 'push' | 'replace' | 'none' }): void;
 	/** Connect Claude (live mode): the page in the preview's place, its level in the pane, at `/admin/connect`. */
 	openConnect(options?: { history?: 'push' | 'replace' | 'none' }): void;
+	/** Connect Claude opened by its address: the keys the server read with the page (client/connect/store.ts starts from them). */
+	connectStart: ConnectorSetupResponse | null;
 	/**
 	 * Arrange pages (Decision 15): the screen's say when the tab would leave it, set by
 	 * client/arrange/store.ts. `ask(go)` returns true when it took over (anything arranged:
@@ -938,6 +941,7 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 		inboxFirst: props.inboxFirst ?? null,
 
 		arrangeGuard: null,
+		connectStart: props.connectSetup ?? null,
 
 		openArrange({ history = 'push' } = {}) {
 			view.update({ level: 'arrange', inbox: null, media: null, collection: null, block: null, field: null, picked: false, pop: null });

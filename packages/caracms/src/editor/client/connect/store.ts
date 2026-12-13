@@ -66,7 +66,7 @@ export function usedOf(ms: number | null, now = Date.now()): string {
 export function connectFor(editor: Editor): Connect {
 	const had = all.get(editor);
 	if (had) return had;
-	const state = createStore<ConnectState>({ setup: null, made: null, busy: null, makeError: null });
+	const state = createStore<ConnectState>({ setup: editor.connectStart, made: null, busy: null, makeError: null });
 	let loading: Promise<void> | null = null;
 
 	const post = async (body: Record<string, unknown>): Promise<{ ok: true; setup: ConnectorSetupResponse } | { ok: false; error: string }> => {

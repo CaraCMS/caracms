@@ -229,6 +229,8 @@ export interface AdminProps {
 	arrange?: boolean;
 	/** The address opened Connect Claude (`/admin/connect`, live mode). `opened` is then Home, the page under it. */
 	connect?: boolean;
+	/** With `connect`: the person's keys as the server read them for this page load, so the page draws whole. */
+	connectSetup?: ConnectorSetupResponse;
 	/**
 	 * M6 Decision 9: the unread count for the Site-wide row, read as /admin renders; or,
 	 * when the production server has no submissions bucket, the sentence naming what's

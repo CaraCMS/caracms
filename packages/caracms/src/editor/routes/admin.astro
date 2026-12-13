@@ -24,6 +24,8 @@ import tokensCss from '../styles/tokens.css?raw';
 import { adminProps } from '../server/admin-props.ts';
 import { emptySitePage } from '../server/empty-site.ts';
 import { personOf } from '../../live/locals.ts';
+import { connectorFor } from '../../connector/process.ts';
+import { ENDPOINTS, type ConnectorSetupResponse } from '../types.ts';
 import { editorMode, editorStore } from '../server/mode.ts';
 import { renderEditor } from '../server/render.tsx';
 import { UI_COOKIE } from '../ui-state.ts';
@@ -56,6 +58,12 @@ if (!result.ok) {
 	);
 }
 const { props } = result;
+// Connect Claude opened by its address: the page is drawn with the person's keys already in it.
+if (props.connect) {
+	const connector = await connectorFor(site, Astro);
+	const answer = connector ? await connector.setup(new Request(new URL(ENDPOINTS.connector, Astro.url)), personOf(Astro.locals)) : null;
+	if (answer?.ok) props.connectSetup = (await answer.json()) as ConnectorSetupResponse;
+}
 // The server's view of the per-browser state (the open document's groups opened, Recent updated) goes back in the cookie.
 Astro.cookies.set(UI_COOKIE, JSON.stringify(props.ui), { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' });
 

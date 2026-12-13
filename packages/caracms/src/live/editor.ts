@@ -134,6 +134,22 @@ export interface LiveEditor {
 	notice: Handler;
 	/** Discard changes: POST /_caracms/discard `{ file }` (types.ts → DiscardRequest). */
 	discard: Handler;
+	/**
+	 * What the routes above do, without a request: for code in this process that acts as a
+	 * person (the connector). Each throws `WriteRefused` with the editor's own sentence, or
+	 * `RedisUnavailableError`.
+	 */
+	readonly actions: LiveActions;
+}
+
+export interface LiveActions {
+	/** The Publish list, as the status poll gives it. */
+	waiting(person: Person): Promise<WaitingView[]>;
+	publish(person: Person): Promise<PublishResponse>;
+	publishStatus(): Promise<PublishView>;
+	discard(person: Person, tab: string, file: string): Promise<{ response: DiscardResponse; people: Person[] }>;
+	/** A tab lets go of its copy of a document someone discarded, so its writes are taken again. */
+	ackDiscard(file: string, tab: string): Promise<void>;
 }
 
 export interface LiveEditorOptions {
@@ -284,6 +300,101 @@ export async function createLiveEditor(
 	const create: Handler = (request, person) => handleCreate(request, store, { person });
 	const remove: Handler = (request, person) => handleDelete(request, store, { person });
 
+	/** What the status cache is asked for by anything that builds the waiting list. */
+	const waitingKeys = () => ({
+		scans: [autosaves.keyPrefix, locks.keyPrefix],
+		hashes: [locks.presenceKey(), autosaves.movesKey(), noticeStore.noticesKey],
+		sets: [noticeStore.dismissedKey],
+		strings: [git.publishLockKey, git.publishRecordKey],
+	});
+
+	/**
+	 * The Publish list: every document with unpublished changes, who changed each, and what
+	 * Publish would hold back. Built from a status-cache snapshot, so the status poll and
+	 * anything else that asks (the connector) read the same list by the same rules.
+	 */
+	const waitingOf = async (snap: Awaited<ReturnType<typeof cache.read>>, tab: string | null, person: Person) => {
+	const saves = Autosaves.allFrom(snap.scan(autosaves.keyPrefix).values()).map((r) => r.value);
+	if (saves.length) sweep.poke(); // they may have come in on the other server during a deploy
+	const pending = new Set(saves.map((a) => a.file));
+	const lockViews = [...locks.allFrom(snap.scan(locks.keyPrefix))]
+		.filter(([f, r]) => locks.holds(r.lock, pending.has(f)))
+		.map(([f, r]) => locks.view(f, r.lock, tab, person));
+
+	// "Editing now" (the mockup's "Aoife is still in it"): someone other than this tab holds the lock.
+	const editingNow = (f: string): Person[] => {
+		const l = lockViews.find((x) => x.file === f);
+		return l && l.mine !== 'this-tab' ? [l.person] : [];
+	};
+	const waiting = new Map<string, WaitingView>();
+	for (const w of git.waiting()) waiting.set(w.file, { ...w, ...docOf(site, w.file), uncommitted: false, editingNow: editingNow(w.file), missingAlt: [] });
+	for (const a of saves) {
+		// M5a: new, deleted or changed, against main. Made and deleted again since the last Publish: not waiting;
+		// nor is an autosave that's back to what's live (an undo to main's text, a client site's port).
+		const change = git.changeOf(a.file, a.text);
+		if (change === null || git.matchesMain(a.file, a.text)) {
+			waiting.delete(a.file);
+			continue;
+		}
+		const at = new Date(a.updatedAt).toISOString();
+		const w: WaitingView = waiting.get(a.file) ?? {
+			file: a.file,
+			change,
+			...docOf(site, a.file),
+			title: '',
+			editors: [],
+			changedAt: null,
+			keptDraft: false,
+			uncommitted: false,
+			editingNow: editingNow(a.file),
+			missingAlt: [],
+		};
+		w.change = change;
+		w.title = a.gone ? a.gone.title : titleOf(a.file, a.text);
+		w.uncommitted = true;
+		w.editors = [{ person: a.editor, at }, ...w.editors.filter((e) => !sameEmail(e.person, a.editor))];
+		if (!w.changedAt || at > w.changedAt) w.changedAt = at;
+		waiting.set(a.file, w);
+	}
+	// M5b Decision 9: each image with no alt text, from the document as it will publish (the
+	// autosave's text, else the copy's). A deleted document has none.
+	const textNow = new Map(saves.map((a) => [a.file, a.text]));
+	for (const w of waiting.values()) {
+		const text = textNow.has(w.file) ? (textNow.get(w.file) ?? null) : git.read(w.file);
+		w.missingAlt = w.change === 'deleted' ? [] : missingAltOf(w.file, w.collection, text);
+		// caracms-cloud adversarial review, finding 15: what Publish will leave waiting, by the same rule (git.ts → heldBack).
+		const [problem] = w.change !== 'deleted' && w.collection !== null && text !== null ? textProblems(text) : [];
+		if (problem) w.heldBack = problem.reason;
+	}
+	// Pre-M7 item 8: a moved document is one entry, on its new file, with its old address.
+	// Read from the moves as recorded, not Site Settings' redirects: removing the redirect leaves it a move.
+	const readNow = (f: string) => (textNow.has(f) ? (textNow.get(f) ?? null) : git.read(f));
+	// The copy with every autosave on top: where a holder is now, moved or not committed yet.
+	const nowSource = () => {
+		const files = new Map(git.files());
+		for (const a of saves) {
+			if (a.text === null) files.delete(a.file);
+			else files.set(a.file, a.text);
+		}
+		return filesSource(site.root, () => files);
+	};
+	const { records, addresses } = splitMoves(snap.hash(autosaves.movesKey()));
+	// Collections under pages: a held document's addresses come from its holder (read only when something moved).
+	const moved = records.size || addresses.size;
+	const moves = movesIn(site, [...waiting.keys()], readNow, records, moved ? await heldBasesOf(site, nowSource()) : {}, addresses);
+	const redirects = moves.from.size ? redirectsIn(readNow(SITE_SETTINGS_FILE)) : [];
+	for (const [file, from] of moves.from) {
+		// A held document whose holder moved keeps its file, unchanged: it waits as a move all the same.
+		const w = waiting.get(file) ?? { file, change: 'changed' as const, ...docOf(site, file), title: titleOf(file, readNow(file)), editors: [], changedAt: null, keptDraft: false, uncommitted: false, editingNow: editingNow(file), missingAlt: [] };
+		waiting.set(file, w);
+		w.movedFrom = from;
+		w.movedRedirect = redirects.some((r) => r.from === from);
+	}
+	for (const file of moves.to.keys()) waiting.delete(file);
+	const list = [...waiting.values()].sort((a, b) => (b.changedAt ?? '').localeCompare(a.changedAt ?? '') || a.file.localeCompare(b.file));
+		return { saves, lockViews, list, readNow };
+	};
+
 	const status = handler(['GET'], async (request, person) => {
 		const url = new URL(request.url);
 		const tab = tabOf(request);
@@ -305,12 +416,8 @@ export async function createLiveEditor(
 		const interval = Number.isFinite(every) && every > 0 ? Math.min(every, Math.max(timings.pollMs, timings.slowPollMs)) : timings.pollMs;
 
 		// Every read from the status cache (Decision 1): memory, or Redis once 30 s old.
-		const snap = await cache.read({
-			scans: [autosaves.keyPrefix, locks.keyPrefix],
-			hashes: [locks.presenceKey(), autosaves.movesKey(), noticeStore.noticesKey],
-			sets: [noticeStore.dismissedKey],
-			strings: [git.publishLockKey, git.publishRecordKey, ...(file ? [autosaves.changedKey(file)] : [])],
-		});
+		const keys = waitingKeys();
+		const snap = await cache.read({ ...keys, strings: [...keys.strings, ...(file ? [autosaves.changedKey(file)] : [])] });
 		if (tab) {
 			await locks.present(tab, person, file, interval);
 			// Decision 6: a beat only when the lock (as cached) is this tab's and needs one.
@@ -324,85 +431,8 @@ export async function createLiveEditor(
 		void git.check().catch((error: unknown) => log(`check: ${error instanceof Error ? error.message : String(error)}`));
 
 		// From the snapshot after this poll's own writes landed in it (its presence, its beat).
-		const saves = Autosaves.allFrom(snap.scan(autosaves.keyPrefix).values()).map((r) => r.value);
-		if (saves.length) sweep.poke(); // they may have come in on the other server during a deploy
-		const pending = new Set(saves.map((a) => a.file));
+		const { saves, lockViews, list, readNow } = await waitingOf(snap, tab, person);
 		const presence = await locks.presenceFrom(snap.hash(locks.presenceKey()));
-		const lockViews = [...locks.allFrom(snap.scan(locks.keyPrefix))]
-			.filter(([f, r]) => locks.holds(r.lock, pending.has(f)))
-			.map(([f, r]) => locks.view(f, r.lock, tab, person));
-
-		// "Editing now" (the mockup's "Aoife is still in it"): someone other than this tab holds the lock.
-		const editingNow = (f: string): Person[] => {
-			const l = lockViews.find((x) => x.file === f);
-			return l && l.mine !== 'this-tab' ? [l.person] : [];
-		};
-		const waiting = new Map<string, WaitingView>();
-		for (const w of git.waiting()) waiting.set(w.file, { ...w, ...docOf(site, w.file), uncommitted: false, editingNow: editingNow(w.file), missingAlt: [] });
-		for (const a of saves) {
-			// M5a: new, deleted or changed, against main. Made and deleted again since the last Publish: not waiting;
-			// nor is an autosave that's back to what's live (an undo to main's text, a client site's port).
-			const change = git.changeOf(a.file, a.text);
-			if (change === null || git.matchesMain(a.file, a.text)) {
-				waiting.delete(a.file);
-				continue;
-			}
-			const at = new Date(a.updatedAt).toISOString();
-			const w: WaitingView = waiting.get(a.file) ?? {
-				file: a.file,
-				change,
-				...docOf(site, a.file),
-				title: '',
-				editors: [],
-				changedAt: null,
-				keptDraft: false,
-				uncommitted: false,
-				editingNow: editingNow(a.file),
-				missingAlt: [],
-			};
-			w.change = change;
-			w.title = a.gone ? a.gone.title : titleOf(a.file, a.text);
-			w.uncommitted = true;
-			w.editors = [{ person: a.editor, at }, ...w.editors.filter((e) => !sameEmail(e.person, a.editor))];
-			if (!w.changedAt || at > w.changedAt) w.changedAt = at;
-			waiting.set(a.file, w);
-		}
-		// M5b Decision 9: each image with no alt text, from the document as it will publish (the
-		// autosave's text, else the copy's). A deleted document has none.
-		const textNow = new Map(saves.map((a) => [a.file, a.text]));
-		for (const w of waiting.values()) {
-			const text = textNow.has(w.file) ? (textNow.get(w.file) ?? null) : git.read(w.file);
-			w.missingAlt = w.change === 'deleted' ? [] : missingAltOf(w.file, w.collection, text);
-			// caracms-cloud adversarial review, finding 15: what Publish will leave waiting, by the same rule (git.ts → heldBack).
-			const [problem] = w.change !== 'deleted' && w.collection !== null && text !== null ? textProblems(text) : [];
-			if (problem) w.heldBack = problem.reason;
-		}
-		// Pre-M7 item 8: a moved document is one entry, on its new file, with its old address.
-		// Read from the moves as recorded, not Site Settings' redirects: removing the redirect leaves it a move.
-		const readNow = (f: string) => (textNow.has(f) ? (textNow.get(f) ?? null) : git.read(f));
-		// The copy with every autosave on top: where a holder is now, moved or not committed yet.
-		const nowSource = () => {
-			const files = new Map(git.files());
-			for (const a of saves) {
-				if (a.text === null) files.delete(a.file);
-				else files.set(a.file, a.text);
-			}
-			return filesSource(site.root, () => files);
-		};
-		const { records, addresses } = splitMoves(snap.hash(autosaves.movesKey()));
-		// Collections under pages: a held document's addresses come from its holder (read only when something moved).
-		const moved = records.size || addresses.size;
-		const moves = movesIn(site, [...waiting.keys()], readNow, records, moved ? await heldBasesOf(site, nowSource()) : {}, addresses);
-		const redirects = moves.from.size ? redirectsIn(readNow(SITE_SETTINGS_FILE)) : [];
-		for (const [file, from] of moves.from) {
-			// A held document whose holder moved keeps its file, unchanged: it waits as a move all the same.
-			const w = waiting.get(file) ?? { file, change: 'changed' as const, ...docOf(site, file), title: titleOf(file, readNow(file)), editors: [], changedAt: null, keptDraft: false, uncommitted: false, editingNow: editingNow(file), missingAlt: [] };
-			waiting.set(file, w);
-			w.movedFrom = from;
-			w.movedRedirect = redirects.some((r) => r.from === from);
-		}
-		for (const file of moves.to.keys()) waiting.delete(file);
-		const list = [...waiting.values()].sort((a, b) => (b.changedAt ?? '').localeCompare(a.changedAt ?? '') || a.file.localeCompare(b.file));
 
 		let open: StatusResponse['open'] = null;
 		if (file) {
@@ -491,7 +521,11 @@ export async function createLiveEditor(
 		return json(200, { state: 'yours', lock: view } satisfies LockResponse);
 	});
 
-	const publish = handler(['POST'], async (_request, person) => {
+	/**
+	 * Publish the whole site as `person`: the "published as it stood" notices, and the early
+	 * "joined" answer when it runs long. The route and the connector both call this.
+	 */
+	const publishAs = async (person: Person): Promise<PublishResponse> => {
 		const before = await locks.presence();
 		const work = git.publish(person).then(async (result) => {
 			// Finding 6: the notices are kept in Redis, so with Redis gone they can't be sent; the Publish happened all the same.
@@ -511,7 +545,7 @@ export async function createLiveEditor(
 		const result = await Promise.race([work, late]).finally(() => clearTimeout(timer));
 		if (result === null) {
 			work.catch((error: unknown) => log(`publish (answered early): ${error instanceof Error ? error.message : String(error)}`));
-			return json(200, { result: 'joined', publish: await publishView() } satisfies PublishResponse);
+			return { result: 'joined', publish: await publishView() };
 		}
 		if (result.kind === 'published') {
 			// Finding 6: the record as made, not as Redis has it (it may not have taken it); the lock read is the only Redis call, and its failure isn't the Publish's.
@@ -519,11 +553,12 @@ export async function createLiveEditor(
 				(v) => v !== null,
 				() => false,
 			);
-			return json(200, { result: result.kind, publish: await publishView({ running, record: result.record }), held: result.held } satisfies PublishResponse);
+			return { result: result.kind, publish: await publishView({ running, record: result.record }), held: result.held };
 		}
-		if (result.kind === 'held-back') return json(200, { result: result.kind, publish: await publishView(), held: result.held } satisfies PublishResponse);
-		return json(200, { result: result.kind, publish: await publishView() } satisfies PublishResponse);
-	}, publishUnavailable);
+		if (result.kind === 'held-back') return { result: result.kind, publish: await publishView(), held: result.held };
+		return { result: result.kind, publish: await publishView() };
+	};
+	const publish = handler(['POST'], async (_request, person) => json(200, await publishAs(person)), publishUnavailable);
 
 	/** "Aoife published Home as it stood at 14:20" for whoever had a published document open (Decision 10 step 1). */
 	const stoodNotices = async (result: Awaited<ReturnType<typeof git.publish>>, before: Awaited<ReturnType<typeof locks.presence>>, person: Person) => {
@@ -589,6 +624,16 @@ export async function createLiveEditor(
 			await autosaves.ackDiscard(file, tab);
 			return json(200, { ok: true });
 		}
+		return json(200, (await discardAs(person, tab, file)).response);
+	});
+
+	/**
+	 * Put one waiting document back to what's live, as `person` in `tab` (see the header).
+	 * `people`: everyone else whose unpublished changes went with it. The route and the
+	 * connector both call this.
+	 */
+	const discardAs = async (person: Person, tab: string, file: string): Promise<{ response: DiscardResponse; people: Person[] }> => {
+		confinePath(site, file);
 		if ((await redis.get(git.publishLockKey)) !== null) throw new WriteRefused(409, "A Publish is running. Try again once it's done.", { code: 'publishing' });
 
 		// What's waiting for it: an autosave, a commit on drafts that main hasn't got, or a move to it.
@@ -709,16 +754,23 @@ export async function createLiveEditor(
 					.addStood([...people.values()].map((p) => ({ id: `discarded:${at}:${file}:${p.email.toLowerCase()}`, for: p.email.toLowerCase(), file: movedBack?.file ?? file, title, by: person, at, kind: 'discarded' as const })))
 					.catch((error: unknown) => log(`discard: the notices weren't left (${error instanceof Error ? error.message : String(error)})`));
 				log(`${person.email} discarded the unpublished changes to ${list.join(', ')}`);
-				return { files: list };
+				return { files: list, people: [...people.values()] };
 			})
 			.catch((error: unknown) => {
 				if (error instanceof SweepBusyError) throw new WriteRefused(409, 'The server is busy saving changes. Try again in a moment.', { code: 'busy' });
 				throw error;
 			});
-		return json(200, { ok: true, file, change, files: result.files, movedBack } satisfies DiscardResponse);
-	});
+		return { response: { ok: true, file, change, files: result.files, movedBack }, people: result.people };
+	};
 
-	return { runtime, autosaves, locks, sweep, store, write, create, delete: remove, status, lock, publish, history, tryAgain, notice, discard };
+	const actions: LiveActions = {
+		waiting: async (person) => (await waitingOf(await cache.read(waitingKeys()), null, person)).list,
+		publish: publishAs,
+		publishStatus: () => publishView(),
+		discard: discardAs,
+		ackDiscard: (file, tab) => autosaves.ackDiscard(file, tab),
+	};
+	return { runtime, autosaves, locks, sweep, store, write, create, delete: remove, status, lock, publish, history, tryAgain, notice, discard, actions };
 }
 
 const SHARED = Symbol.for('caracms.liveEditor');

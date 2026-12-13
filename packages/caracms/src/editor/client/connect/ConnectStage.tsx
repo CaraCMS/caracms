@@ -12,7 +12,7 @@ import type { ConnectorKeyView } from '../../types.ts';
 import { connectFor, dayOf, serverName, usedOf, workingKeys } from './store.ts';
 
 export const CONNECT_DOCS = 'https://docs.caracms.com/editor/claude/';
-const CLOUD_DOCS = 'https://docs.caracms.com/cloud/';
+const CLOUD_DOCS = 'https://docs.caracms.com/develop/cloud/';
 const DOCS_MCP = 'https://docs.caracms.com/mcp';
 const CLAUDE_CONNECTORS = 'https://claude.ai/customize/connectors';
 

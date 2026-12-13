@@ -34,3 +34,6 @@ docs/
 
 # Private keys never belong in this repo
 *.pem
+
+# A walk on the cloud: the dev site key, read by the "starter (live, memory, cloud)" launch configuration
+.env.walk

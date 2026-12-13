@@ -31,6 +31,15 @@
       "port": 4326
     },
     {
+      "name": "starter (live, memory, cloud)",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "test -f starter/.env.walk || { echo 'starter/.env.walk is missing: put CARACMS_CLOUD_KEY and CARACMS_CLOUD_URL (a dev deployment) in it'; exit 1; }; set -a; . ./starter/.env.walk; set +a; CARACMS_MEDIA_URL=' ' IMGPROXY_KEY=' ' IMGPROXY_SALT=' ' S3_ENDPOINT=' ' S3_REGION=' ' S3_BUCKET=' ' S3_ACCESS_KEY_ID=' ' S3_SECRET_ACCESS_KEY=' ' MUX_TOKEN_ID=' ' MUX_TOKEN_SECRET=' ' CARACMS_GITHUB=memory CARACMS_SECRET=local-walk-secret-0123456789abcdef0123 CARACMS_ALLOW=walker@example.com,second@example.com pnpm --dir starter astro dev"
+      ],
+      "port": 4326
+    },
+    {
       "name": "starter (built)",
       "runtimeExecutable": "sh",
       "runtimeArgs": [

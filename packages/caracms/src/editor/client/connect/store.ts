@@ -45,9 +45,10 @@ export const serverName = (site: string): string =>
 
 export const workingKeys = (keys: readonly ConnectorKeyView[]) => keys.filter((k) => k.endedAt === null);
 
-/** "2 Dec", with the year when it isn't this one. */
+/** "Today" for a time on today's date, else "2 Dec", with the year when it isn't this one. */
 export function dayOf(ms: number, now = Date.now()): string {
 	const d = new Date(ms);
+	if (d.toDateString() === new Date(now).toDateString()) return 'Today';
 	const sameYear = d.getFullYear() === new Date(now).getFullYear();
 	return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) }).format(d);
 }

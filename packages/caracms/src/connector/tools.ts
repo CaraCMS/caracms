@@ -11,7 +11,8 @@
  *   left to the sweep, the connector's own lock would sit on the document for a minute or
  *   more, and the person opening the link in the answer would be told someone is editing it.
  * - **It never takes a lock from anyone**, the person's own open tab included.
- * - **Calls that change the same document run one at a time**, in the order they arrive.
+ * - **Calls that change the same document run one at a time**, in the order they arrive
+ *   (queued by collection and path, before anything is read).
  * - **Each key has one tab id**, worked out from the key's id: two servers run during a
  *   deploy, and both must be the same "tab".
  */
@@ -19,8 +20,9 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { ResolvedCollection, ResolvedSite } from '../config.ts';
+import { SITE_SETTINGS_FILE, type ResolvedCollection, type ResolvedSite } from '../config.ts';
 import { DocumentError } from '../content.ts';
+import { parseAnyDocument } from '../document.ts';
 import { collectionSchema } from '../content-schema.ts';
 import { addressOf, ADMIN } from '../editor/addresses.ts';
 import { homeOf } from '../editor/server/admin-props.ts';
@@ -99,17 +101,22 @@ const logValue = (text: string): string => {
 	return JSON.stringify(line.length > 100 ? `${line.slice(0, 100)}…` : line);
 };
 
-/** Calls that change the same document, one at a time in the order they arrived (per process). */
+/**
+ * Calls that change the same document, one at a time in the order they arrived (per
+ * process). A call joins its document's queue before its first await, so two calls sent
+ * together run in the order they came.
+ */
 const QUEUES = Symbol.for('caracms.connectorQueues');
-function inTurn<T>(file: string, fn: () => Promise<T>): Promise<T> {
+const queueOf = (collection: string, path: string) => `${collection}\u0000${path}`;
+function inTurn<T>(key: string, fn: () => Promise<T>): Promise<T> {
 	const g = globalThis as { [QUEUES]?: Map<string, Promise<unknown>> };
 	const queues = (g[QUEUES] ??= new Map());
-	const before = queues.get(file) ?? Promise.resolve();
+	const before = queues.get(key) ?? Promise.resolve();
 	const run = before.then(fn, fn);
 	const tail = run.catch(() => {});
-	queues.set(file, tail);
+	queues.set(key, tail);
 	void tail.then(() => {
-		if (queues.get(file) === tail) queues.delete(file);
+		if (queues.get(key) === tail) queues.delete(key);
 	});
 	return run;
 }
@@ -149,7 +156,6 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 	const { store, actions } = live;
 	const { person } = caller;
 	const tab = tabOfKey(caller.keyId);
-	const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 	const log = (line: string) => ctx.log(`[connector] ${person.email} ${line}`);
 	const name = ctx.siteName() || 'this site';
 
@@ -162,8 +168,11 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 		return c;
 	};
 
-	/** A refusal as a tool answers it: the editor's sentence, and who holds the document when it's locked. */
-	const refusal = (error: unknown): CallToolResult => {
+	/**
+	 * A refusal as a tool answers it: the editor's sentence, and who holds the document when
+	 * it's locked. `publishing`: a failure says the changes are still waiting, not that nothing was saved.
+	 */
+	const refusal = (error: unknown, publishing = false): CallToolResult => {
 		if (error instanceof WriteRefused) {
 			const lock = error.body.lock as LockView | undefined;
 			if (error.body.code === 'locked' && lock) {
@@ -174,50 +183,60 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 			return fail(error.message);
 		}
 		if (error instanceof DocumentError) return fail(error.message);
-		if (error instanceof RedisUnavailableError) return fail("The site's server can't reach its store right now, so nothing was saved. Try again in a minute.");
+		if (error instanceof RedisUnavailableError) {
+			return fail(publishing ? "The site's server can't reach its store right now, so it couldn't publish. Your changes are still waiting: try again in a minute." : "The site's server can't reach its store right now, so nothing was saved. Try again in a minute.");
+		}
 		log(`failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
-		return fail(`That didn't work (${error instanceof Error ? error.message : String(error)}).`);
+		const why = error instanceof Error ? error.message : String(error);
+		return fail(publishing ? `The site couldn't publish (${why}). Your changes are still waiting: try again in a minute.` : `That didn't work (${why}).`);
 	};
 	const guarded =
-		<A>(fn: (args: A) => Promise<CallToolResult>) =>
+		<A>(fn: (args: A) => Promise<CallToolResult>, publishing = false) =>
 		async (args: A): Promise<CallToolResult> => {
 			try {
 				return await fn(args);
 			} catch (error) {
-				return refusal(error);
+				return refusal(error, publishing);
 			}
 		};
 
 	/**
-	 * Commit a file's autosave to `drafts` now and let go of its lock. Another server
-	 * mid-sweep (a deploy) makes a commit a no-op, so it's tried a few times; whatever
-	 * happens, this tab's lock is released, and the sweep commits what's left.
+	 * Commit these files' autosaves to `drafts` now and let go of this tab's locks on them.
+	 * Answers whether the commit went through. When it fails (GitHub down), each change is
+	 * still saved, as its autosave, and the sweep commits it later: the lock is then only
+	 * marked releasing, and holds until that commit.
 	 */
-	const commitNow = async (file: string) => {
-		let committed = false;
-		for (let attempt = 0; attempt < 5 && !committed; attempt++) {
-			committed = (await live.sweep.commitFiles([file])).ran;
-			if (!committed) await sleep(300);
+	const commitNow = async (files: string[]): Promise<boolean> => {
+		let committed = true;
+		try {
+			await live.sweep.commitFiles(files);
+		} catch (error) {
+			committed = false;
+			log(`commit left to the sweep: ${error instanceof Error ? error.message : String(error)}`);
 		}
-		// A released lock still holds for a few seconds, waiting for a closing tab's last
-		// write. A tool call has no later write, so once its change is committed the lock
-		// goes at once and a person can open the document as the tool answers.
-		const held = await live.locks.release(file, tab, person);
-		if (committed && held && held.lock.tab === tab) await live.locks.drop(held, file);
+		for (const file of files) {
+			// A released lock still holds for a few seconds, waiting for a closing tab's last
+			// write. A tool call has no later write, so once its change is committed the lock
+			// goes at once and a person can open the document as the tool answers.
+			const held = await live.locks.release(file, tab, person);
+			if (committed && held && held.lock.tab === tab) await live.locks.drop(held, file);
+		}
+		return committed;
 	};
+	/** Said with a change whose commit was left to the sweep: it is saved, and needs nothing more. */
+	const NOT_YET_COMMITTED = "Saved, and held on the site's server for a moment before it joins the other drafts. Nothing more is needed: don't send it again.";
 
-	/** One write, with the retry the two-servers case needs: a discard by someone else is let go of, and a lost race is read again, once. */
-	const writing = async <T>(file: string, fn: () => Promise<T>): Promise<T> =>
-		inTurn(file, async () => {
+	/** One write, with the retry the two-servers case needs: a discard by someone else is let go of, and a lost race is read again, once. Run inside the document's turn. */
+	const writing = async <T>(file: string, fn: () => Promise<T>): Promise<T> => {
+		await actions.ackDiscard(file, tab);
+		try {
+			return await fn();
+		} catch (error) {
+			if (!(error instanceof WriteRefused) || error.status !== 409 || error.body.code === 'locked') throw error;
 			await actions.ackDiscard(file, tab);
-			try {
-				return await fn();
-			} catch (error) {
-				if (!(error instanceof WriteRefused) || error.status !== 409 || error.body.code === 'locked') throw error;
-				await actions.ackDiscard(file, tab);
-				return fn();
-			}
-		});
+			return fn();
+		}
+	};
 
 	const warningContext = async (documents: readonly ListedDocument[]): Promise<WarningContext> => ({
 		addresses: documents.map((d) => d.url),
@@ -337,6 +356,8 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 				} catch {
 					continue;
 				}
+				// Who can sign in is never shown through the connector, as read_document leaves it out.
+				if (site.collections[d.collection]?.kind === 'settings' && parsed && typeof parsed === 'object') for (const list of SIGN_IN_LISTS) delete (parsed as Record<string, unknown>)[list];
 				const matches: { where: string; text: string }[] = [];
 				walk(parsed, '', (where, value) => {
 					if (matches.length >= 5) return;
@@ -394,49 +415,55 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 		},
 		guarded(async ({ collection, path, changes }) => {
 			const c = collectionOf(collection);
-			const documents = await store.list();
-			const warnings = await warningContext(documents);
-			let file = '';
-			const result = await (async () => {
+			return inTurn(queueOf(collection, path), async () => {
+				const documents = await store.list();
+				const warnings = await warningContext(documents);
 				const first = await store.read(collection, path);
-				file = first.entry.file;
-				return writing(file, async () => {
+				const file = first.entry.file;
+				const result = await writing(file, async () => {
 					const opened: AnyOpenedDocument = await store.read(collection, path);
-					const applied = applyChanges(site, c, opened.document, changes as Change[], warnings);
-					if (!applied.taken.length) return { opened, applied, written: null as null | { version: string; text: string } };
-					const request = { file: opened.entry.file, base: opened.text, document: applied.document };
+					// The document as saving would store it: each change's values are read back from this.
+					const roundTrip = (document: AnyOpenedDocument['document']) => parseAnyDocument(JSON.parse(writeText(site, collection, { file, base: opened.text, document })), site, c);
+					const applied = applyChanges(site, c, opened.document, changes as Change[], warnings, roundTrip);
+					if (!applied.taken.length) return { opened, applied, written: null as null | { version: string; text: string; committed: boolean } };
+					const request = { file, base: opened.text, document: applied.document };
 					const text = writeText(site, collection, request);
 					if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) throw new WriteRefused(413, 'That would make the document larger than 2 MB, so it wasn\'t saved.');
-					if (text === opened.text) return { opened, applied, written: { version: opened.version, text } };
+					if (text === opened.text) return { opened, applied, written: { version: opened.version, text, committed: true } };
+					// Two servers during a deploy write as one tab, so the store would take the other
+					// server's autosave for this tab's own and replace it: look again just before
+					// writing, and if the document moved, `writing` reads it again and starts over.
+					if ((await store.read(collection, path)).text !== opened.text) throw new WriteRefused(409, 'The document changed while this change was being made, so it wasn\'t saved. Read it again and send the change again.', { code: 'moved' });
 					const written = await store.write(request, context(true));
-					await commitNow(opened.entry.file);
-					return { opened, applied, written: { version: written.version, text } };
+					const committed = await commitNow([file]);
+					return { opened, applied, written: { version: written.version, text, committed } };
 				});
-			})();
-			const { applied, written, opened } = result;
-			const link = editorLink({ collection, path }, documents);
-			const notTaken = applied.notTaken.map((n: NotTaken) => ({
-				change: n.change,
-				where: n.where,
-				reason: n.reason,
-				...(n.elsewhere ? { done_in_the_editor: elsewhere('sign_in_lists', origin) } : {}),
-			}));
-			log(`update_document ${logValue(file)} taken=${applied.taken.length} not_taken=${applied.notTaken.length}`);
-			if (!written) return fail(`Nothing was saved to ${opened.document.title || path}: none of the changes was taken.`, { not_taken: notTaken });
-			// The backstop: what's stored now, read back, has to be what was written.
-			const after = await store.read(collection, path).catch(() => null);
-			const kept = after !== null && after.text === written.text;
-			const missingAlt = missingAltIn(site, collection, written.text).map((m) => ({ ...(m.block !== null ? { block: m.block } : {}), field: m.path, label: m.label }));
-			return ok({
-				saved: true,
-				state: 'A draft: saved and waiting, not live. Nothing is published until the person asks.',
-				document: { collection, path, title: applied.document.title },
-				changed: applied.taken.map((t) => t.summary),
-				...(notTaken.length ? { not_taken: notTaken } : {}),
-				...(kept ? {} : { check: 'The document changed again right after this was saved. Read it to see how it stands.' }),
-				...(missingAlt.length ? { images_without_alt_text: missingAlt, alt_text_note: 'Offer alt text for these: use caracms_view_image to see each one, then set it in the image\'s value.' } : {}),
-				editor: link,
-				...(opened.entry.url ? { address_when_published: `${origin}${opened.entry.url}` } : {}),
+				const { applied, written, opened } = result;
+				const link = editorLink({ collection, path }, documents);
+				const notTaken = applied.notTaken.map((n: NotTaken) => ({
+					change: n.change,
+					where: n.where,
+					reason: n.reason,
+					...(n.elsewhere ? { done_in_the_editor: elsewhere('sign_in_lists', origin) } : {}),
+				}));
+				log(`update_document ${logValue(file)} taken=${applied.taken.length} not_taken=${applied.notTaken.length}`);
+				if (!written) return fail(`Nothing was saved to ${opened.document.title || path}: none of the changes was taken.`, { not_taken: notTaken });
+				// Someone's write straight after this one (a person opening the link at once): say so, so the answer isn't taken as how it stands.
+				const after = await store.read(collection, path).catch(() => null);
+				const kept = after !== null && after.text === written.text;
+				const missingAlt = missingAltIn(site, collection, written.text).map((m) => ({ ...(m.block !== null ? { block: m.block } : {}), field: m.path, label: m.label }));
+				return ok({
+					saved: true,
+					state: 'A draft: saved and waiting, not live. Nothing is published until the person asks.',
+					...(written.committed ? {} : { note: NOT_YET_COMMITTED }),
+					document: { collection, path, title: applied.document.title },
+					changed: applied.taken.map((t) => t.summary),
+					...(notTaken.length ? { not_taken: notTaken } : {}),
+					...(kept ? {} : { check: 'The document changed again right after this was saved. Read it to see how it stands.' }),
+					...(missingAlt.length ? { images_without_alt_text: missingAlt, alt_text_note: 'Offer alt text for these: use caracms_view_image to see each one, then set it in the image\'s value.' } : {}),
+					editor: link,
+					...(opened.entry.url ? { address_when_published: `${origin}${opened.entry.url}` } : {}),
+				});
 			});
 		}),
 	);
@@ -457,17 +484,24 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 		guarded(async ({ collection, path, title, block_type }) => {
 			collectionOf(collection);
 			const request = parseCreateBody({ collection, path, title, ...(block_type ? { blockType: block_type } : {}) });
-			const made = await store.create(request, context(false));
-			await inTurn(made.file, () => commitNow(made.file));
-			const documents = await store.list();
-			log(`create_document ${logValue(made.file)}`);
-			return ok({
-				created: true,
-				state: 'A draft: saved and waiting, not live.',
-				document: { collection: made.collection, path: made.path, title: request.title },
-				...(made.orderError ? { note: made.orderError } : {}),
-				editor: editorLink(made, documents),
-				...(made.url ? { address_when_published: `${origin}${made.url}` } : {}),
+			return inTurn(queueOf(request.collection, request.path), async () => {
+				const made = await store.create(request, context(false));
+				// Making a document can edit Site Settings too (its place in a hand-ordered
+				// collection, a redirect at its address taken out, a folder), as this tab's
+				// autosave: committed and let go of with it.
+				const settings = (await live.locks.read(SITE_SETTINGS_FILE))?.lock.tab === tab;
+				const committed = await commitNow([made.file, ...(settings ? [SITE_SETTINGS_FILE] : [])]);
+				const documents = await store.list();
+				log(`create_document ${logValue(made.file)}`);
+				return ok({
+					created: true,
+					state: 'A draft: saved and waiting, not live.',
+					...(committed ? {} : { saving: NOT_YET_COMMITTED }),
+					document: { collection: made.collection, path: made.path, title: request.title },
+					...(made.orderError ? { note: made.orderError } : {}),
+					editor: editorLink(made, documents),
+					...(made.url ? { address_when_published: `${origin}${made.url}` } : {}),
+				});
 			});
 		}),
 	);
@@ -482,14 +516,20 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 		},
 		guarded(async ({ collection, path }) => {
 			collectionOf(collection);
-			const opened = await store.read(collection, path);
-			const gone = await writing(opened.entry.file, async () => {
-				const done = await store.delete({ collection, path }, context(false));
-				await commitNow(done.file);
-				return done;
+			return inTurn(queueOf(collection, path), async () => {
+				const opened = await store.read(collection, path);
+				const gone = await writing(opened.entry.file, async () => {
+					const done = await store.delete({ collection, path }, context(false));
+					return { ...done, committed: await commitNow([done.file]) };
+				});
+				log(`delete_document ${logValue(gone.file)}`);
+				return ok({
+					deleted: true,
+					state: 'Deleted, waiting: it comes off the live site at the next publish. caracms_discard_changes brings it back before then.',
+					...(gone.committed ? {} : { note: NOT_YET_COMMITTED }),
+					document: { collection, path, title: opened.document.title },
+				});
 			});
-			log(`delete_document ${logValue(gone.file)}`);
-			return ok({ deleted: true, state: 'Deleted, waiting: it comes off the live site at the next publish. caracms_discard_changes brings it back before then.', document: { collection, path, title: opened.document.title } });
 		}),
 	);
 
@@ -506,18 +546,30 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 			if (c.kind === 'settings') {
 				return fail("Site Settings can't be discarded through the connector: its sign-in lists apply as soon as they're saved, so putting it back could let someone in who was just removed. Discard it in the editor.", { done_in_the_editor: elsewhere('sign_in_lists', origin) });
 			}
-			const waiting = await actions.waiting(person);
-			const entry = waiting.find((w) => w.collection === collection && w.path === path);
-			if (!entry) return fail(`${collection}/${path} has no unpublished changes, so there is nothing to discard.`);
-			const whose = new Map(entry.editors.map((e) => [e.person.email.toLowerCase(), e.person]));
-			const done = await inTurn(entry.file, () => actions.discard(person, tab, entry.file));
-			for (const p of done.people) whose.set(p.email.toLowerCase(), p);
-			log(`discard_changes ${logValue(entry.file)}`);
-			return ok({
-				discarded: true,
-				document: { collection, path, title: entry.title },
-				now: entry.change === 'new' ? 'It was new, so it is gone.' : entry.change === 'deleted' ? 'It was deleted, and it is back.' : "It is back to what's live.",
-				changes_removed_were_by: [...whose.values()].map((p) => ({ name: displayName(p), email: p.email })),
+			return inTurn(queueOf(collection, path), async () => {
+				const waiting = await actions.waiting(person);
+				const entry = waiting.find((w) => w.collection === collection && w.path === path);
+				if (!entry) return fail(`${collection}/${path} has no unpublished changes, so there is nothing to discard.`);
+				// Anyone with the document open, the key's own person in a browser tab included:
+				// discarding would throw away what they're typing (the write path refuses alike).
+				const held = await live.locks.read(entry.file);
+				if (held && held.lock.tab !== tab && live.locks.holds(held.lock, false)) {
+					const yours = held.lock.person.email.toLowerCase() === person.email.toLowerCase();
+					return fail(
+						`${entry.title} is being edited by ${yours ? 'you, in another tab' : `${displayName(held.lock.person)} (${held.lock.person.email})`}, so its changes weren't discarded. Nothing was changed. Tell the person and stop: don't try again until ${yours ? 'that tab is closed' : "they've finished"}.`,
+						{ editing: { name: displayName(held.lock.person), email: held.lock.person.email, since: new Date(held.lock.since).toISOString() } },
+					);
+				}
+				const whose = new Map(entry.editors.map((e) => [e.person.email.toLowerCase(), e.person]));
+				const done = await actions.discard(person, tab, entry.file);
+				for (const p of done.people) whose.set(p.email.toLowerCase(), p);
+				log(`discard_changes ${logValue(entry.file)}`);
+				return ok({
+					discarded: true,
+					document: { collection, path, title: entry.title },
+					now: entry.change === 'new' ? 'It was new, so it is gone.' : entry.change === 'deleted' ? 'It was deleted, and it is back.' : "It is back to what's live.",
+					changes_removed_were_by: [...whose.values()].map((p) => ({ name: displayName(p), email: p.email })),
+				});
 			});
 		}),
 	);
@@ -674,7 +726,7 @@ export function connectorServer(ctx: ToolsContext, caller: Caller): McpServer {
 				...(held.length ? { held_back: held.map((h) => ({ title: h.title, reason: h.reason })) } : {}),
 				status: answer.publish.state,
 			});
-		}),
+		}, true),
 	);
 
 	mcp.registerTool(

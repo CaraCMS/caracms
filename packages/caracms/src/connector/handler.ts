@@ -224,7 +224,12 @@ export function createConnector(deps: ConnectorDeps): Connector {
 				if (!label || label.length > 40) return json(400, { error: 'Give the key a label of 1 to 40 characters, so you can tell it from your others.', code: 'bad-label' });
 				const made = await keys.make(email, label);
 				log(`[connector] ${email} made a key (${made.id})`);
-				return json(200, { ...base, state: 'ready', made: { id: made.id, key: made.key, label }, keys: await keys.list(email) } satisfies ConnectorSetupResponse);
+				// The key is shown once, now: a list that fails after it was made must not lose it, so it stands alone as the list.
+				const listed = await keys.list(email).catch((error: unknown) => {
+					log(`[connector] listing keys after making one failed: ${error instanceof Error ? error.message : String(error)}`);
+					return [{ id: made.id, label, lastFour: made.lastFour, madeAt: made.madeAt, lastUsedAt: null, endedAt: null }];
+				});
+				return json(200, { ...base, state: 'ready', made: { id: made.id, key: made.key, label }, keys: listed } satisfies ConnectorSetupResponse);
 			}
 			if (body.action === 'end' && typeof body.id === 'string') {
 				await keys.end(body.id, email);

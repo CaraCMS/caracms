@@ -894,7 +894,7 @@ function EndConnectorKey({ id }: { id: string }) {
 			return;
 		}
 		closeDialog(editor);
-		editor.toast(`Ended “${k.label}”`, 'check');
+		editor.toast(`“${k.label}” ended. It stops working within a minute.`, 'check');
 	};
 	return (
 		<Frame alert label="connector-end" describedBy="dlg-d" returnTo={() => document.querySelector<HTMLElement>('[data-stage="connect"] [data-act="connect-back"]')}>

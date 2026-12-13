@@ -16,7 +16,7 @@ const CLOUD_DOCS = 'https://docs.caracms.com/develop/cloud/';
 const DOCS_MCP = 'https://docs.caracms.com/mcp';
 const CLAUDE_CONNECTORS = 'https://claude.ai/customize/connectors';
 
-const lower = (text: string) => text.replace(/^(Yesterday|Just now|Not yet)/, (m) => m.toLowerCase());
+const lower = (text: string) => text.replace(/^(Today|Yesterday|Just now|Not yet)/, (m) => m.toLowerCase());
 
 function CopyButton({ value }: { value: string | null }) {
 	const [copied, setCopied] = useState(false);
@@ -272,7 +272,7 @@ function KeyRow({ k, isNew }: { k: ConnectorKeyView; isNew: boolean }) {
 			<span className="cx-k-l" role="cell">
 				<b>{k.label}</b>
 				{isNew ? <span className="chip live">New</span> : null}
-				{ended ? <span className="chip">Ended {dayOf(k.endedAt!)}</span> : null}
+				{ended ? <span className="chip">Ended {lower(dayOf(k.endedAt!))}</span> : null}
 			</span>
 			<span className="cx-k-4" role="cell">
 				…{k.lastFour}
@@ -284,7 +284,7 @@ function KeyRow({ k, isNew }: { k: ConnectorKeyView; isNew: boolean }) {
 				{used}
 			</span>
 			<span className="cx-k-meta">
-				…{k.lastFour} · made {made} · {ended ? `ended ${dayOf(k.endedAt!)}` : `used ${lower(used)}`}
+				…{k.lastFour} · made {lower(made)} · {ended ? `ended ${lower(dayOf(k.endedAt!))}` : `used ${lower(used)}`}
 			</span>
 			<span className="cx-k-a" role="cell">
 				{ended ? null : (

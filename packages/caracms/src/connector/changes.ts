@@ -8,14 +8,16 @@
  *
  * **A value that doesn't fit its field is refused with the field's rule**, never saved
  * emptied: saving re-parses every field by its schema, and a value that doesn't fit would be
- * dropped without a word. The other changes in the same call still apply.
+ * dropped without a word. The other changes in the same call still apply. As a backstop, a
+ * caller that passes `roundTrip` has each value read back from the document as saving would
+ * store it, and a change whose words don't all survive is refused too.
  *
  * Pure: no store, no request. The caller reads the document, calls `applyChanges`, and
  * writes what comes back.
  */
 import type { ResolvedBlock, ResolvedCollection, ResolvedSite } from '../config.ts';
 import { emptyBlock, sharedEntryOf, type AnyDocument, type DocumentBlock } from '../document.ts';
-import { fieldAt, fieldWarnings, getAtPath, inRange, parseDay, parseField, setAtPath, splitPath, type Field, type Fields, type FieldWarningCode, type ListField, type WarningContext } from '../fields.ts';
+import { fieldAt, fieldWarnings, getAtPath, inRange, isIndexPart, parseDay, parseField, setAtPath, splitPath, type Field, type Fields, type FieldWarningCode, type ListField, type WarningContext } from '../fields.ts';
 import { parseMedia } from '../media-value.ts';
 
 export type Change =
@@ -60,6 +62,15 @@ const BLOCKING: ReadonlySet<FieldWarningCode> = new Set<FieldWarningCode>(['disa
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const labelOf = (field: Field, key: string) => field.label ?? key;
+const isLines = (v: unknown): boolean => Array.isArray(v) && v.every((l) => typeof l === 'string');
+const named = (keys: string[]) => keys.map((k) => JSON.stringify(k)).join(', ');
+
+/** What an image value and a clip value can hold: anything else would be dropped on saving. */
+const IMAGE_KEYS = ['key', 'alt', 'decorative', 'focal', 'w', 'h'];
+const CLIP_KEYS = ['video', 'play', 'poster', 'name', 'duration', 'w', 'h'];
+/** The document's own one-line texts take no line breaks or control characters, as a new document's title doesn't. */
+const CONTROL = /\p{Cc}/u;
+const MAX_TITLE = 200;
 
 /** A field's rule in a sentence: what a value for it has to be. */
 export function ruleOf(field: Field): string {
@@ -90,7 +101,7 @@ export function ruleOf(field: Field): string {
 			return `rich text: a list of blocks, each one of ${kinds.map((k) => `{ "${k}": ${k === 'ul' || k === 'ol' ? '["…"]' : '"…"'} }`).join(', ')}, with ${marks} inside the text`;
 		}
 		case 'lockup':
-			return 'a list of lines of text';
+			return 'a list of lines of text, like ["First line", "Second line"]';
 		case 'list':
 			return `a list${field.min !== undefined ? ` of at least ${field.min}` : ''}${field.max !== undefined ? `${field.min !== undefined ? ' and' : ' of'} at most ${field.max}` : ''} ${field.itemNoun ?? 'rows'}`;
 		case 'group':
@@ -123,6 +134,10 @@ export function whyNotTaken(field: Field, raw: unknown, key: string, context: Wa
 			break;
 		case 'media': {
 			if (raw === null) break;
+			if (isObject(raw)) {
+				const extra = Object.keys(raw).filter((k) => !('video' in raw && !('key' in raw) ? CLIP_KEYS : IMAGE_KEYS).includes(k));
+				if (extra.length) return `${labelOf(field, key)} has no ${named(extra)}: it takes ${ruleOf(field)}.`;
+			}
 			const value = parseMedia(raw);
 			if (!value) return no();
 			if (field.only === 'image' && !('key' in value)) return no();
@@ -140,7 +155,12 @@ export function whyNotTaken(field: Field, raw: unknown, key: string, context: Wa
 			if (typeof raw !== 'string' && !Array.isArray(raw)) return no();
 			break;
 		case 'lockup':
-			if (!Array.isArray(raw) && !isObject(raw)) return no();
+			// Its lines, or { "lines": [...], "phone": [...] } once it has lines of its own on a phone.
+			if (isObject(raw)) {
+				const extra = Object.keys(raw).filter((k) => k !== 'lines' && k !== 'phone');
+				if (extra.length) return `${labelOf(field, key)} has no ${named(extra)}: it takes ${ruleOf(field)}.`;
+				if (!isLines(raw.lines) || (raw.phone !== undefined && raw.phone !== null && !isLines(raw.phone))) return no();
+			} else if (!isLines(raw)) return no();
 			break;
 		case 'list': {
 			if (!Array.isArray(raw)) return no();
@@ -198,11 +218,42 @@ const position = (n: unknown, what: string, max: number): number => {
 	return n;
 };
 
+/** The words in a value's text, numbers and true/false, lower-cased: what has to survive saving. */
+function wordsOf(value: unknown, out = new Set<string>()): Set<string> {
+	if (typeof value === 'string') for (const [w] of value.toLowerCase().matchAll(/[\p{L}\p{N}]+/gu)) out.add(/^\d+$/.test(w) ? w.replace(/^0+(?=\d)/, '') : w);
+	else if (typeof value === 'number' || typeof value === 'boolean') wordsOf(String(value), out);
+	else if (Array.isArray(value)) for (const v of value) wordsOf(v, out);
+	else if (isObject(value)) for (const v of Object.values(value)) wordsOf(v, out);
+	return out;
+}
+
+/** A group's value with `asked` laid over what it holds now, sub-group by sub-group: a sub-field left out keeps its value. */
+function mergeGroup(fields: Fields, now: unknown, asked: Record<string, unknown>): Record<string, unknown> {
+	const out: Record<string, unknown> = isObject(now) ? { ...now } : {};
+	for (const [k, v] of Object.entries(asked)) {
+		const f = Object.hasOwn(fields, k) ? fields[k] : undefined;
+		out[k] = f?.kind === 'group' && isObject(v) ? mergeGroup(f.fields, out[k], v) : v;
+	}
+	return out;
+}
+
+/** A value a change asked for, and how to read it back once the document has been through saving. */
+interface Asked {
+	label: string;
+	rule: string;
+	value: unknown;
+	read: () => unknown;
+}
+
 /**
  * Apply `changes` to `document` (as the store read it). Returns the changed document with
  * what was taken and what wasn't. The document passed in is not modified.
+ *
+ * `roundTrip`: the document as saving would store it (written, then read back). After each
+ * change, every value it set is read back from that, and a change whose value lost words on
+ * the way (emptied, or part of it dropped) is refused like any other.
  */
-export function applyChanges(site: Site, collection: ResolvedCollection, document: AnyDocument, changes: readonly Change[], context: WarningContext = {}): ChangeResult {
+export function applyChanges(site: Site, collection: ResolvedCollection, document: AnyDocument, changes: readonly Change[], context: WarningContext = {}, roundTrip?: (document: AnyDocument) => AnyDocument): ChangeResult {
 	let doc: AnyDocument = structuredClone(document);
 	const taken: Taken[] = [];
 	const notTaken: NotTaken[] = [];
@@ -235,8 +286,26 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 		return { fields, data, put: (next) => ((doc as { data?: Record<string, unknown> }).data = next), name: collection.label };
 	};
 
+	/** Every row a path names (`team.2.name`: row 2 of team) has to be there already: an index past the end would write empty rows. */
+	const rowsThere = (scope: Scope, path: string) => {
+		const parts = splitPath(path);
+		for (const [i, part] of parts.entries()) {
+			if (!isIndexPart(part)) continue;
+			const at = parts.slice(0, i).join('.');
+			const rows = getAtPath(scope.data, at);
+			const n = Array.isArray(rows) ? rows.length : 0;
+			if (Number(part) < n) continue;
+			const list = fieldAt(scope.fields, at);
+			const noun = list?.kind === 'list' ? (list.itemNoun ?? 'rows') : 'rows';
+			throw new Refuse(`${list ? labelOf(list, at) : at} has ${n} ${noun}${n ? ` (0 to ${n - 1})` : ''}, so there is no row ${part}. Add one with add_row.`);
+		}
+	};
+
 	/** The list field at `path` in a scope, with its rows as they stand. */
-	const listAt = (scope: Scope, path: string): { list: ListField; rows: unknown[] } => {
+	const listAt = (scope: Scope, path: unknown): { list: ListField; rows: unknown[] } => {
+		if (typeof path !== 'string' || !path) throw new Refuse('"field" names the list.');
+		guardSettings(path);
+		rowsThere(scope, path);
 		const field = fieldAt(scope.fields, path);
 		if (!field) throw new Refuse(noField(scope, path));
 		if (field.kind !== 'list') throw new Refuse(`${labelOf(field, path)} isn't a list, so it has no rows. Use "set" to change it.`);
@@ -256,15 +325,22 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 		}
 	};
 
-	// Search and the warnings name a block's field as "blocks.2.heading", so a change may
-	// name it that way too: it means the same as block 2, field "heading".
+	// Search and the warnings name a block's field as "blocks.2.heading" on a page, and a
+	// shared block's as "block.heading", so a change may name it that way too: it means the
+	// same as block 2, field "heading" (or the shared block's own field "heading").
 	const blockPath = (change: Change): Change => {
-		if (!('field' in change) || typeof change.field !== 'string' || change.block !== undefined) return change;
-		const m = /^blocks\.(\d+)\.(.+)$/.exec(change.field);
-		return m && (kind === 'sections' || kind === 'shared') ? { ...change, block: Number(m[1]), field: m[2]! } : change;
+		const { field, block } = change as { field?: unknown; block?: unknown };
+		if (typeof field !== 'string' || block !== undefined) return change;
+		if (doc.kind === 'shared') {
+			const m = /^block\.(.+)$/.exec(field);
+			return m && !fieldAt(site.blocks[doc.block.type]?.fields ?? {}, field) ? ({ ...change, field: m[1]! } as Change) : change;
+		}
+		const m = /^blocks\.(\d+)\.(.+)$/.exec(field);
+		return m && kind === 'sections' ? ({ ...change, block: Number(m[1]), field: m[2]! } as Change) : change;
 	};
 
-	const one = (given: Change): string => {
+	const one = (given: Change): { summary: string; asked?: Asked[] } => {
+		if (!isObject(given)) throw new Refuse('A change is an object with an "op".');
 		const change = blockPath(given);
 		switch (change.op) {
 			case 'set': {
@@ -272,31 +348,39 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 				guardSettings(change.field);
 				// The document's own keys, beside its collection's fields.
 				if (change.block === undefined && change.field === 'title') {
-					if (typeof change.value !== 'string' || !change.value.trim() || change.value.length > 200) throw new Refuse('The title takes one line of text, at most 200 characters, and can\'t be empty.');
-					doc = { ...doc, title: change.value.trim() } as AnyDocument;
-					return `Title set to ${JSON.stringify(change.value.trim())}.`;
+					const title = typeof change.value === 'string' ? change.value.trim() : '';
+					if (!title || title.length > MAX_TITLE || CONTROL.test(title)) throw new Refuse(`The title takes one line of text (no line breaks or control characters), at most ${MAX_TITLE} characters, and can't be empty.`);
+					doc = { ...doc, title } as AnyDocument;
+					return { summary: `Title set to ${JSON.stringify(title)}.` };
 				}
 				if (change.block === undefined && (change.field === 'seo.title' || change.field === 'seo.description') && (kind === 'sections' || kind === 'fields')) {
-					if (typeof change.value !== 'string') throw new Refuse(`${change.field} takes one line of text.`);
+					if (typeof change.value !== 'string' || CONTROL.test(change.value.trim())) throw new Refuse(`${change.field} takes one line of text, with no line breaks or control characters.`);
 					const key = change.field === 'seo.title' ? 'title' : 'description';
 					const seo = { ...((doc as { seo?: Record<string, unknown> }).seo ?? {}) };
 					if (change.value.trim()) seo[key] = change.value.trim();
 					else delete seo[key];
 					doc = { ...doc, seo } as AnyDocument;
-					return `${key === 'title' ? 'The search title' : 'The search description'} set.`;
+					return { summary: `${key === 'title' ? 'The search title' : 'The search description'} set.` };
 				}
 				if (change.block === undefined && change.field === 'hidden' && kind === 'sections') {
 					if (typeof change.value !== 'boolean') throw new Refuse('hidden takes true or false.');
 					doc = { ...doc, hidden: change.value } as AnyDocument;
-					return change.value ? 'The page is hidden.' : 'The page is no longer hidden.';
+					return { summary: change.value ? 'The page is hidden.' : 'The page is no longer hidden.' };
 				}
 				const scope = scopeOf(change.block);
 				const field = fieldAt(scope.fields, change.field);
 				if (!field) throw new Refuse(noField(scope, change.field));
+				rowsThere(scope, change.field);
 				const why = whyNotTaken(field, change.value, change.field, context);
 				if (why) throw new Refuse(why);
-				scope.put(setAtPath(scope.data, change.field, parseField(field, change.value)) as Record<string, unknown>);
-				return `${labelOf(field, change.field)} set${change.block !== undefined ? ` on ${scope.name}` : ''}.`;
+				// A group given some of its fields keeps the others as they are.
+				const value = field.kind === 'group' && isObject(change.value) ? mergeGroup(field.fields, getAtPath(scope.data, change.field), change.value) : change.value;
+				scope.put(setAtPath(scope.data, change.field, parseField(field, value)) as Record<string, unknown>);
+				const { block, field: path } = change;
+				return {
+					summary: `${labelOf(field, path)} set${block !== undefined ? ` on ${scope.name}` : ''}.`,
+					asked: [{ label: labelOf(field, path), rule: ruleOf(field), value: change.value, read: () => getAtPath(scopeOf(block).data, path) }],
+				};
 			}
 			case 'add_block': {
 				const blocks = blocksOf();
@@ -307,22 +391,29 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 				if (!isObject(fields)) throw new Refuse('"fields" is an object of the new block\'s field values.');
 				const made = emptyBlock(def.type, site);
 				let data = made.data;
+				const given: [string, Field, unknown][] = [];
 				for (const [key, value] of Object.entries(fields)) {
 					const field = fieldAt(def.fields, key);
 					if (!field) throw new Refuse(`${def.label} has no field "${key}". Its fields are: ${Object.keys(def.fields).join(', ')}.`);
+					// A new block's lists are empty: a row named by its position ("team.0.name") would be made from nothing.
+					if (splitPath(key).some(isIndexPart)) throw new Refuse(`A new block's list is given whole: set "${splitPath(key)[0]}" to all its rows.`);
 					const why = whyNotTaken(field, value, key, context);
 					if (why) throw new Refuse(why);
 					data = setAtPath(data, key, parseField(field, value)) as Record<string, unknown>;
+					given.push([key, field, value]);
 				}
 				const at = change.at === undefined ? blocks.length : position(change.at, '"at"', blocks.length);
 				blocks.splice(at, 0, { ...made, data });
-				return `Added a ${def.label} block at position ${at}.`;
+				return {
+					summary: `Added a ${def.label} block at position ${at}.`,
+					asked: given.map(([key, field, value]) => ({ label: labelOf(field, key), rule: ruleOf(field), value, read: () => getAtPath(blocksOf()[at]?.data, key) })),
+				};
 			}
 			case 'remove_block': {
 				const blocks = blocksOf();
 				const i = position(change.block, 'block', blocks.length - 1);
 				const [gone] = blocks.splice(i, 1);
-				return `Removed block ${i} (${site.blocks[gone!.type]?.label ?? (sharedEntryOf(gone!) ? 'a shared block' : gone!.type)}).`;
+				return { summary: `Removed block ${i} (${site.blocks[gone!.type]?.label ?? (sharedEntryOf(gone!) ? 'a shared block' : gone!.type)}).` };
 			}
 			case 'move_block': {
 				const blocks = blocksOf();
@@ -330,10 +421,9 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 				const to = position(change.to, '"to"', blocks.length - 1);
 				const [moved] = blocks.splice(i, 1);
 				blocks.splice(to, 0, moved!);
-				return `Moved block ${i} to position ${to}.`;
+				return { summary: `Moved block ${i} to position ${to}.` };
 			}
 			case 'add_row': {
-				guardSettings(change.field);
 				const scope = scopeOf(change.block);
 				const { list, rows } = listAt(scope, change.field);
 				if (list.max !== undefined && rows.length >= list.max) throw new Refuse(`${labelOf(list, change.field)} takes at most ${list.max} ${list.itemNoun ?? 'rows'}.`);
@@ -344,10 +434,13 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 				const next = [...rows];
 				next.splice(at, 0, row);
 				scope.put(setAtPath(scope.data, change.field, next) as Record<string, unknown>);
-				return `Added a row to ${labelOf(list, change.field)} at position ${at}.`;
+				const { block, field: path } = change;
+				return {
+					summary: `Added a row to ${labelOf(list, path)} at position ${at}.`,
+					asked: [{ label: labelOf(list, path), rule: ruleOf(list), value: change.value, read: () => getAtPath(scopeOf(block).data, `${path}.${at}`) }],
+				};
 			}
 			case 'remove_row': {
-				guardSettings(change.field);
 				const scope = scopeOf(change.block);
 				const { list, rows } = listAt(scope, change.field);
 				const i = position(change.row, 'row', rows.length - 1);
@@ -355,10 +448,9 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 				const next = [...rows];
 				next.splice(i, 1);
 				scope.put(setAtPath(scope.data, change.field, next) as Record<string, unknown>);
-				return `Removed row ${i} from ${labelOf(list, change.field)}.`;
+				return { summary: `Removed row ${i} from ${labelOf(list, change.field)}.` };
 			}
 			case 'move_row': {
-				guardSettings(change.field);
 				const scope = scopeOf(change.block);
 				const { list, rows } = listAt(scope, change.field);
 				const i = position(change.row, 'row', rows.length - 1);
@@ -367,7 +459,7 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 				const [moved] = next.splice(i, 1);
 				next.splice(to, 0, moved);
 				scope.put(setAtPath(scope.data, change.field, next) as Record<string, unknown>);
-				return `Moved row ${i} of ${labelOf(list, change.field)} to position ${to}.`;
+				return { summary: `Moved row ${i} of ${labelOf(list, change.field)} to position ${to}.` };
 			}
 			default:
 				throw new Refuse(`"op" must be one of set, add_block, remove_block, move_block, add_row, remove_row, move_row.`);
@@ -379,13 +471,29 @@ export function applyChanges(site: Site, collection: ResolvedCollection, documen
 		const before = doc;
 		doc = structuredClone(doc);
 		try {
-			taken.push({ change: i, summary: one(change) });
+			const { summary, asked } = one(change);
+			if (roundTrip && asked?.length) {
+				// The backstop: each value, as saving would store it, has to keep every word that was asked for.
+				const made = doc;
+				doc = roundTrip(made);
+				try {
+					for (const a of asked) {
+						const kept = wordsOf(a.read());
+						const lost = [...wordsOf(a.value)].filter((w) => !kept.has(w));
+						if (lost.length) throw new Refuse(`${a.label} wasn't kept as sent: saving it would drop ${named(lost.slice(0, 6))}${lost.length > 6 ? ' and more' : ''}. It takes ${a.rule}.`);
+					}
+				} finally {
+					doc = made;
+				}
+			}
+			taken.push({ change: i, summary });
 		} catch (error) {
-			if (!(error instanceof Refuse)) throw error;
+			// Anything one change throws is that change's refusal: the others still apply.
 			doc = before;
-			const c = change as { field?: unknown; block?: unknown; type?: unknown };
+			const c = (isObject(change) ? change : {}) as { field?: unknown; block?: unknown; type?: unknown };
 			const where = typeof c.field === 'string' ? (c.block !== undefined ? `block ${String(c.block)}, ${c.field}` : c.field) : c.block !== undefined ? `block ${String(c.block)}` : typeof c.type === 'string' ? `a new ${c.type} block` : `change ${i}`;
-			notTaken.push({ change: i, where, reason: error.message, ...(error.elsewhere ? { elsewhere: error.elsewhere } : {}) });
+			const reason = error instanceof Refuse ? error.message : `That change couldn't be made (${error instanceof Error ? error.message : String(error)}).`;
+			notTaken.push({ change: i, where, reason, ...(error instanceof Refuse && error.elsewhere ? { elsewhere: error.elsewhere } : {}) });
 		}
 	}
 	return { document: doc, taken, notTaken };

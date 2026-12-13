@@ -67,6 +67,21 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### Unreleased
+
+- **Breaks:** nothing. The package gains two dependencies (`@modelcontextprotocol/server`,
+  `zod`), which the install brings in.
+- **Shows:** on a site on CaraCMS Cloud in live mode, the account menu has **Connect Claude**
+  (`/admin/connect`): each editor makes their own key there and adds the site to Claude as a
+  connector, and Claude then reads and edits the site's content as that person, as drafts. A
+  self-hosted site shows the page with a line saying the connector needs CaraCMS Cloud; local
+  mode has no connector.
+- **Run:** nothing. The connector answers at `/_caracms/mcp` once the site is on this version
+  and the Cloud has its key routes (it does from the release that ships with this one).
+- **Adopt:** tell the site's editors it's there, and point them at
+  https://docs.caracms.com/editor/claude/. A private site needs nothing extra: the connector's
+  address is let through the gate and checks its own key.
+
 ### 0.28.0
 
 - **Breaks:** nothing. `<Head>` writes the Google tag as it did, now through the new component.

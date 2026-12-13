@@ -38,6 +38,7 @@ import { MediaDeleteDialog, MediaDeleteRefused } from '../media/DeleteDialog.tsx
 import type { KeptItem } from '../media/store.ts';
 import { ReplaceDialog } from '../media/ReplaceDialog.tsx';
 import { isFileKey } from '../../../files.ts';
+import { connectFor, dayOf, usedOf } from '../connect/store.ts';
 
 export type Dialog =
 	| { kind: 'new'; collection: string; inside?: string; at?: string; folder?: { id: string; name: string } }
@@ -58,6 +59,8 @@ export type Dialog =
 	| { kind: 'media-delete-refused'; kept: KeptItem }
 	/** Arrange pages (Decision 15): leaving the screen with something arranged; `go` leaves, dropping it. */
 	| { kind: 'arrange-leave'; go: () => void }
+	/** Connect Claude: End on one of the person's keys, which can't be undone, so it asks first. */
+	| { kind: 'connector-end'; id: string }
 	/** Discard changes (live mode): a waiting document, by its file, back to what's live. */
 	| { kind: 'discard'; file: string };
 
@@ -102,6 +105,8 @@ export function DocumentDialogs() {
 			return <MediaDeleteDialog key={dialog.keys.join('\n')} keys={dialog.keys} />;
 		case 'media-delete-refused':
 			return <MediaDeleteRefused kept={dialog.kept} />;
+		case 'connector-end':
+			return <EndConnectorKey key={dialog.id} id={dialog.id} />;
 		case 'arrange-leave':
 			return <LeaveArrange go={dialog.go} />;
 		case 'discard':
@@ -114,7 +119,7 @@ export function DocumentDialogs() {
  * something, warn when it refuses (the thing can't be deleted yet), none otherwise. The tone's
  * class draws the needs-you frame. A new dialog takes a tone by the same test.
  */
-const TONES: Record<string, 'danger' | 'warn'> = { delete: 'danger', 'sub-delete': 'danger', discard: 'danger', 'arrange-leave': 'danger', 'media-delete': 'danger', 'media-delete-refused': 'warn', 'in-use': 'warn', holds: 'warn', 'is-default': 'warn' };
+const TONES: Record<string, 'danger' | 'warn'> = { delete: 'danger', 'sub-delete': 'danger', discard: 'danger', 'arrange-leave': 'danger', 'connector-end': 'danger', 'media-delete': 'danger', 'media-delete-refused': 'warn', 'in-use': 'warn', holds: 'warn', 'is-default': 'warn' };
 
 /** The dialog frame: the scrim, focus on its first control, Esc closing it alone, focus back where it was. */
 /**
@@ -864,6 +869,62 @@ function DeleteSubmission({ id, who, files }: { id: string; who: string; files: 
 				</button>
 				<button type="button" className="btn danger" data-act="sub-delete-confirm" disabled={busy} onClick={() => void confirm()}>
 					Delete for good
+				</button>
+			</div>
+		</Frame>
+	);
+}
+
+/** Connect Claude: ending a key. The site remembers a key that checked out for up to a minute, which the dialog says. */
+function EndConnectorKey({ id }: { id: string }) {
+	const editor = useEditor();
+	const connect = connectFor(editor);
+	const k = useStore(connect.state, (s) => s.setup?.keys.find((x) => x.id === id) ?? null);
+	const site = useStore(editor.brand, (b) => b.name);
+	const [error, setError] = useState<string | null>(null);
+	const [busy, setBusy] = useState(false);
+	if (!k) return null;
+	const confirm = async () => {
+		setBusy(true);
+		setError(null);
+		const refused = await connect.end(id);
+		if (refused) {
+			setBusy(false);
+			setError(refused);
+			return;
+		}
+		closeDialog(editor);
+		editor.toast(`Ended “${k.label}”`, 'check');
+	};
+	return (
+		<Frame alert label="connector-end" describedBy="dlg-d" returnTo={() => document.querySelector<HTMLElement>('[data-stage="connect"] [data-act="connect-back"]')}>
+			<div className="icon-h" style={{ background: 'var(--status-danger-wash)', color: 'var(--status-danger)' }}>
+				<Icon name="key" />
+			</div>
+			<h2 id="dlg-h">End “{k.label}”?</h2>
+			<p id="dlg-d">Claude stops being able to change {site} with this key within a minute. What it has already changed stays as it is, published or waiting.</p>
+			<p>This can’t be undone. You can make a new key at any time.</p>
+			<dl className="dlg-facts">
+				<div>
+					<dt>Key</dt>
+					<dd className="mono">…{k.lastFour}</dd>
+				</div>
+				<div>
+					<dt>Made</dt>
+					<dd>{dayOf(k.madeAt)}</dd>
+				</div>
+				<div>
+					<dt>Last used</dt>
+					<dd>{usedOf(k.lastUsedAt)}</dd>
+				</div>
+			</dl>
+			<Err id="end-err" text={error} />
+			<div className="acts">
+				<button type="button" className="btn" data-autofocus onClick={() => closeDialog(editor)}>
+					Cancel
+				</button>
+				<button type="button" className="btn danger" data-act="end-key-confirm" disabled={busy} onClick={() => void confirm()}>
+					End key
 				</button>
 			</div>
 		</Frame>

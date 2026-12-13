@@ -8,7 +8,7 @@ import { relative } from 'node:path';
 import type { Brand, ResolvedSite } from '../../config.ts';
 import { DocumentError } from '../../content.ts';
 import { heldBases, withHeldBases } from '../../held.ts';
-import { inboxFromAddress, isArrangeAddress, refFromAddress } from '../addresses.ts';
+import { inboxFromAddress, isArrangeAddress, isConnectAddress, refFromAddress } from '../addresses.ts';
 import { handleSubmissions, SUBMISSIONS_PREFIX, submissionsSetupQuick, type SubmissionResponse, type SubmissionsListResponse } from '../../forms/inbox.ts';
 import { ENDPOINTS, type AdminProps, type DocRef, type EditorSite, type ListedDocument, type LiveProps, type MediaSetup, type EditorForm, type Person, type StatusResponse } from '../types.ts';
 import { isOrderedCollection } from '../../page-order.ts';
@@ -108,7 +108,9 @@ export async function adminProps(input: {
 	if (inbox === 'bad') return { ok: false, status: 404, message: `There's no submission at ${url.pathname}.` };
 	// Arrange pages (Decision 15): /admin/arrange opens the arrange screen, over Home, with nothing arranged.
 	const arrange = isArrangeAddress(url.pathname);
-	const ref = inbox || arrange ? editor.home : refFromAddress(url.pathname, editor.collections.map((c) => c.name), editor.home);
+	// Connect Claude: /admin/connect opens the page, over Home. It needs a signed-in person, so it's a live-mode address only.
+	const connect = !!input.person && isConnectAddress(url.pathname);
+	const ref = inbox || arrange || connect ? editor.home : refFromAddress(url.pathname, editor.collections.map((c) => c.name), editor.home);
 	if (!ref) return { ok: false, status: 404, message: `There's no document at ${url.pathname}.` };
 	try {
 		const opened = await store.read(ref.collection, ref.path);
@@ -123,7 +125,7 @@ export async function adminProps(input: {
 		const submissions = await submissionsSetupQuick({ site });
 		// The inbox's first page (and the submission the address names) in the first paint: no empty list that fills in.
 		const inboxFirst = inbox && submissions.unread !== null ? await inboxFirstPaint(site, url, inbox.id, input.person ?? null) : null;
-		return { ok: true, props: { site: editor, documents, pages, opened, ui, unsent, live, media: mediaSetup(), inbox, ...(arrange ? { arrange } : {}), submissions, forms: formsOf(site), inboxFirst } };
+		return { ok: true, props: { site: editor, documents, pages, opened, ui, unsent, live, media: mediaSetup(), inbox, ...(arrange ? { arrange } : {}), ...(connect ? { connect } : {}), submissions, forms: formsOf(site), inboxFirst } };
 	} catch (error) {
 		if (error instanceof DocumentError) {
 			// No page to open at all (homeOf found none): the empty state, at the editor's own address only.

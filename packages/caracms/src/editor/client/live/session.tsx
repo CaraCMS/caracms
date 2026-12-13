@@ -16,6 +16,7 @@ import { useEditor, useStore } from '../context.tsx';
 import { Icon } from '../shell/Icons.tsx';
 import { displayName } from './format.ts';
 import { Avatar } from './marks.tsx';
+import { connectFor } from '../connect/store.ts';
 
 export function AccountButton() {
 	const editor = useEditor();
@@ -42,6 +43,10 @@ export function AccountPop() {
 	const you = useStore(editor.liveState, (s) => s.status?.you ?? editor.you);
 	const ref = useRef<HTMLDivElement>(null);
 	const [leaving, setLeaving] = useState(false);
+	// The menu opening is the sign that Connect Claude may be next: its keys are read now, so the page opens with them.
+	useEffect(() => {
+		void connectFor(editor).load();
+	}, [editor]);
 	useEffect(() => {
 		const onDown = (event: MouseEvent) => {
 			const target = event.target as Element | null;
@@ -63,6 +68,10 @@ export function AccountPop() {
 					</div>
 				</div>
 				<hr />
+				<button type="button" className="btn block" data-act="connect" onClick={() => editor.openConnect()}>
+					<Icon name="chat" size="sm" />
+					Connect Claude
+				</button>
 				<button
 					type="button"
 					className="btn block"

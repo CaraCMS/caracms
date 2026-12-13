@@ -19,6 +19,7 @@ import { LibraryStage } from '../media/LibraryStage.tsx';
 import { InboxStage } from '../inbox/InboxStage.tsx';
 import { CollectionTable, useTableCollection } from '../collections/CollectionTable.tsx';
 import { ArrangeStage } from '../arrange/ArrangeStage.tsx';
+import { ConnectStage } from '../connect/ConnectStage.tsx';
 
 export function useFrameScale(width: Width): number | null {
 	const editor = useEditor();
@@ -46,8 +47,10 @@ export function Stage() {
 	const tableOf = useTableCollection();
 	// Arrange pages (Decision 16): the arrange screen takes the preview's place.
 	const arrange = useStore(editor.view, (v) => v.level === 'arrange');
-	const table = !!tableOf && !arrange && !library;
-	const aside = !table && !arrange && !library && (settingsAside || inbox);
+	// Connect Claude takes the preview's place the same way.
+	const connect = useStore(editor.view, (v) => v.level === 'connect');
+	const table = !!tableOf && !arrange && !connect && !library;
+	const aside = !table && !arrange && !connect && !library && (settingsAside || inbox);
 	const showing = useStore(editor.previewStatus, (s) => s.showing);
 	const documents = useStore(editor.documents);
 	const back = documents.find((d) => d.collection === showing.collection && d.path === showing.path);
@@ -81,7 +84,7 @@ export function Stage() {
 		return () => clearTimeout(timer);
 	}, [painted]);
 
-	const className = ['stage', !painted && 'unpainted', fading && 'painting', aside && 'is-aside', table && 'is-table', arrange && 'is-arrange', library && 'is-lib'].filter(Boolean).join(' ');
+	const className = ['stage', !painted && 'unpainted', fading && 'painting', aside && 'is-aside', table && 'is-table', arrange && 'is-arrange', connect && 'is-connect', library && 'is-lib'].filter(Boolean).join(' ');
 	return (
 		<main ref={stage} className={className} id="stage" aria-label="Preview of the page" data-painted={painted ? 'true' : 'false'}>
 			{/* Before the frames, as the mockup's: over the held page while a document has none of its own (Site Settings). */}
@@ -103,6 +106,7 @@ export function Stage() {
 				{tableOf ? <CollectionTable collection={tableOf} /> : null}
 			</div>
 			{arrange ? <ArrangeStage /> : null}
+			{connect ? <ConnectStage /> : null}
 			{library ? <LibraryStage /> : null}
 			{WIDTHS.map((w) => {
 				const box = layout?.[w];
@@ -116,7 +120,7 @@ export function Stage() {
 						style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : undefined}
 					>
 						<iframe
-							inert={aside || table || arrange || library || undefined}
+							inert={aside || table || arrange || connect || library || undefined}
 							ref={(el) => {
 								iframes.current[w] = el;
 							}}

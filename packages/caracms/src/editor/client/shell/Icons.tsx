@@ -47,6 +47,12 @@ const SYMBOLS = [
 	'<symbol id="i-offline" viewBox="0 0 16 16"><path d="M4.4 12.5h7.1a3 3 0 0 0 .5-6 4.4 4.4 0 0 0-8.1-.9A3.4 3.4 0 0 0 4.4 12.5z"/><path d="m2 2 12 12"/></symbol>',
 	'<symbol id="i-target" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></symbol>',
 	'<symbol id="i-history" viewBox="0 0 16 16"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7"/><path d="M2.5 2.5v3.2h3.2M8 5v3l2 1.3"/></symbol>',
+	// Connect Claude: its own mark, a key, and the notes' icons
+	'<symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H8L4.8 13.5V11H2.5z"/></symbol>',
+	'<symbol id="i-key" viewBox="0 0 16 16"><circle cx="5" cy="10.8" r="3"/><path d="m7.2 8.6 6.3-6.3M10.9 4.9l1.7 1.7M12.6 3.2l1.2 1.2"/></symbol>',
+	'<symbol id="i-cloud-off" viewBox="0 0 16 16"><path d="M4.6 12.8h6.9a2.9 2.9 0 0 0 .3-5.8A3.9 3.9 0 0 0 4.3 7.8a2.5 2.5 0 0 0 .3 5z"/><path d="m2 2 12 12"/></symbol>',
+	'<symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 14c.6-2.6 2.7-4 5.2-4s4.6 1.4 5.2 4"/></symbol>',
+	'<symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.1L13.5 5.5"/><path d="M13.5 2v3.5H10"/></symbol>',
 	'<symbol id="i-signout" viewBox="0 0 16 16"><path d="M6 2.5H3v11h3M10 5l3 3-3 3M13 8H6"/></symbol>',
 	// Rename….
 	'<symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L5.5 12.6l-3 .9.9-3z"/><path d="m9.6 3.9 2.5 2.5"/></symbol>',

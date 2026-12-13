@@ -18,6 +18,7 @@ import { DocumentsLevel } from './levels/DocumentsLevel.tsx';
 import { MediaLevel } from './levels/MediaLevel.tsx';
 import { SubmissionsLevel } from './levels/SubmissionsLevel.tsx';
 import { ArrangeLevel } from './levels/ArrangeLevel.tsx';
+import { ConnectLevel } from './levels/ConnectLevel.tsx';
 
 export const LEVELS: Record<PaneLevel, ComponentType> = {
 	documents: DocumentsLevel,
@@ -30,6 +31,8 @@ export const LEVELS: Record<PaneLevel, ComponentType> = {
 	submissions: SubmissionsLevel,
 	// Arrange pages: the screen's controls, then its review (Decision 16).
 	arrange: ArrangeLevel,
+	// Connect Claude: what the connector does, beside its page.
+	connect: ConnectLevel,
 };
 
 /**

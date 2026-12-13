@@ -32,7 +32,7 @@
  *   dismissNotice(id) / signOut() / signInAgain()
  */
 import { heldBackSentence } from '../../document-problems.ts';
-import { ARRANGE_ADDRESS, addressOf, inboxAddress, inboxFromAddress, isArrangeAddress, refFromAddress } from '../addresses.ts';
+import { ARRANGE_ADDRESS, CONNECT_ADDRESS, addressOf, inboxAddress, inboxFromAddress, isArrangeAddress, isConnectAddress, refFromAddress } from '../addresses.ts';
 import { heldBases } from '../../held.ts';
 import { SITE_SETTINGS_FILE } from '../../reserved.ts';
 import {
@@ -72,7 +72,7 @@ import { createLiveSession, tabId, type LiveSession, type LiveState } from './st
 import { createStore, type Store } from './state/store.ts';
 import { zoneName } from '../zone-name.ts';
 
-export type PaneLevel = 'documents' | 'collection' | 'document' | 'block' | 'media' | 'submissions' | 'arrange';
+export type PaneLevel = 'documents' | 'collection' | 'document' | 'block' | 'media' | 'submissions' | 'arrange' | 'connect';
 
 /**
  * M5b: Choose… (or Replace…, or a list's Add image) opened the library as a picker for
@@ -319,6 +319,8 @@ export interface Editor {
 	 * listing as it is each time (client/arrange/store.ts).
 	 */
 	openArrange(options?: { history?: 'push' | 'replace' | 'none' }): void;
+	/** Connect Claude (live mode): the page in the preview's place, its level in the pane, at `/admin/connect`. */
+	openConnect(options?: { history?: 'push' | 'replace' | 'none' }): void;
 	/**
 	 * Arrange pages (Decision 15): the screen's say when the tab would leave it, set by
 	 * client/arrange/store.ts. `ask(go)` returns true when it took over (anything arranged:
@@ -467,6 +469,8 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 	if (props.inbox) view.update({ level: 'submissions', inbox: { id: props.inbox.id } });
 	// Arrange pages: /admin/arrange opens on the screen, with Home under it.
 	if (props.arrange) view.update({ level: 'arrange' });
+	// Connect Claude: /admin/connect opens on the page, with Home under it.
+	if (props.connect) view.update({ level: 'connect' });
 
 	// Live mode (M4): the poll and the server calls; a tab id that lasts the tab's life.
 	const tab = liveProps ? (options.client ? tabId() : 'server') : null;
@@ -786,7 +790,7 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 	function setTitle() {
 		if (typeof document === 'undefined') return;
 		const level = view.get().level;
-		const what = level === 'submissions' ? 'Submissions' : level === 'arrange' ? 'Arrange pages' : doc.get().document.title || doc.get().entry.label;
+		const what = level === 'submissions' ? 'Submissions' : level === 'arrange' ? 'Arrange pages' : level === 'connect' ? 'Connect Claude' : doc.get().document.title || doc.get().entry.label;
 		document.title = `${what} · ${brand.get().name}`;
 	}
 
@@ -944,6 +948,17 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 			setTitle();
 		},
 
+		openConnect({ history = 'push' } = {}) {
+			// Leaving the arrange screen with something arranged asks first.
+			if (editor.arrangeGuard?.ask(() => editor.openConnect({ history }))) return;
+			view.update({ level: 'connect', inbox: null, media: null, collection: null, block: null, field: null, picked: false, pop: null });
+			if (history !== 'none' && typeof window !== 'undefined' && location.pathname !== CONNECT_ADDRESS) {
+				if (history === 'push') window.history.pushState({ caracms: 'connect' }, '', CONNECT_ADDRESS);
+				else window.history.replaceState({ caracms: 'connect' }, '', CONNECT_ADDRESS);
+			}
+			setTitle();
+		},
+
 		openInbox(id = null, { history } = {}) {
 			// Leaving the arrange screen with something arranged asks first (Decision 15).
 			if (editor.arrangeGuard?.ask(() => editor.openInbox(id, { history }))) return;
@@ -1036,6 +1051,11 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 			// Arrange pages: the review → arranging; arranging → leave (asking first when anything is arranged).
 			if (level === 'arrange') {
 				editor.arrangeGuard?.up();
+				return true;
+			}
+			// Connect Claude → the documents, at the open document's address again.
+			if (level === 'connect') {
+				void editor.openDocument(doc.get().ref, { history: 'push' }).then(() => editor.goTo('documents'));
 				return true;
 			}
 			const { kind } = doc.get().document;
@@ -1380,11 +1400,15 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 
 			// Addresses (Decision 19): the address names the open document; back and forward open theirs.
 			// M6: the inbox's own address (`/admin/submissions[/<id>]`) stays as it is.
-			const canonical = view.get().level === 'submissions' ? inboxAddress(view.get().inbox?.id ?? null) : view.get().level === 'arrange' ? ARRANGE_ADDRESS : addressOf(doc.get().ref, site.home);
+			const canonical = view.get().level === 'submissions' ? inboxAddress(view.get().inbox?.id ?? null) : view.get().level === 'arrange' ? ARRANGE_ADDRESS : view.get().level === 'connect' ? CONNECT_ADDRESS : addressOf(doc.get().ref, site.home);
 			if (location.pathname !== canonical) history.replaceState({ caracms: id }, '', canonical + location.search);
 			const onPopState = () => {
 				if (isArrangeAddress(location.pathname)) {
 					editor.openArrange({ history: 'none' });
+					return;
+				}
+				if (isConnectAddress(location.pathname) && editor.mode === 'live') {
+					editor.openConnect({ history: 'none' });
 					return;
 				}
 				// Back from the arrange screen with something arranged: it stays, and asks first (Decision 15).

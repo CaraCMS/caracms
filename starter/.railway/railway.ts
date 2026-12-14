@@ -29,6 +29,12 @@ const START_COMMAND = "pnpm start";
 // set them up by hand writes them out here.
 const MEDIA_URL: string | null = null;
 const MEDIA_S3_NAME: string | null = null;
+// Railway's CDN on the site: it keeps the public pages near visitors and
+// clears them on every deploy. A new site starts with false, because Railway
+// won't switch the CDN on for a service with no public domain, so the first
+// apply would fail. Once the site has its domain, set it to true and apply.
+// Keep it matching the site: an apply makes the CDN whatever this says.
+const SITE_CDN = false;
 // -------------------------------------------------------------------------
 
 // A Railway reference inside a longer string: ${{<resource>.<VARIABLE>}}.
@@ -92,6 +98,10 @@ export default defineRailway(() => {
     healthcheck: "/health",
     replicas: { [REGION]: 1 },
     deploy: { restartPolicyMaxRetries: 3 },
+    // Always written out, on or off: an apply switches off a CDN this file
+    // doesn't mention. "auto" keeps only what the site marks cacheable (its
+    // public pages); "html" clears them after every successful deploy.
+    cdn: { enabled: SITE_CDN, htmlCaching: "auto", purgeOnDeploy: "html" },
     env: {
       // ---- Written here: literals and Railway references ----
       NODE_ENV: "production",

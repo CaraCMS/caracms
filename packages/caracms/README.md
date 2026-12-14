@@ -253,6 +253,7 @@ A site that uses images, video or forms needs these as well. The image variables
 | Spam checks on forms | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (Cloudflare Turnstile). Set them on any site with a public form: without them a form has only a hidden field and a limit of 5 messages per visitor per 10 minutes (an IPv4 address, or an IPv6 /64), which slows a bot down but doesn't stop one |
 | A password on the whole site before launch | `CARACMS_PRELAUNCH`, as `user:password` (a name, a colon, then the password). Set to anything else, `caracms start` exits and says so, so a mistyped value never leaves the site open. Ten wrong passwords from one visitor in ten minutes and theirs aren't checked again until the ten minutes are up |
 | The response headers `caracms start` adds | Nothing to set. Every response gets `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`; the editor and its API (`/admin`, `/_caracms/`) may only be framed by the site's own pages; over https (the proxy's `X-Forwarded-Proto`), `Strict-Transport-Security: max-age=31536000`, for this host only. A header the site sets itself, in middleware or a route, is left as the site set it, and public pages get no frame rule or content security policy from caracms. `CARACMS_SECURITY_HEADERS=no-hsts` leaves out Strict-Transport-Security (a browser remembers it for the year); `off` adds none |
+| Page caching at the host's CDN | Nothing to set on Railway. `caracms start` marks each built page `Cache-Control: public, max-age=0, s-maxage=86400`, so a CDN in front may keep it for a day; browsers still check back on every visit. Only built HTML pages on a public or unlisted site with no pre-launch password; the editor, on-demand routes, redirects, the 404 page, the sitemap and other non-HTML files keep the headers they had. A page fetched with the pre-launch password goes out `private, no-cache`. `CARACMS_PAGE_CACHE`: unset, on for a day on Railway (whose CDN clears pages on every deploy) and off on any other host; `off` turns it off; a whole number of seconds turns it on with that lifetime on any host, so set it only where the CDN is cleared on every deploy. Any other value and `caracms start` exits and says so. The start-up banner says which |
 | Try again through Railway's API | `CARACMS_RAILWAY_TOKEN` (Railway sets the rest) |
 
 When something required is missing or wrong, the public site still serves and `/admin`
@@ -300,6 +301,14 @@ It prints where the IP comes from when it starts.
   repo, so `GITHUB_REPO` isn't needed. With `--cloud` it writes only the site and Redis:
   the cloud brings the rest.
 - Try again: `CARACMS_RAILWAY_TOKEN`, a project token. Railway has no deploy hook.
+- Pages: switch on the site service's CDN and caracms's own headers do the rest. Railway
+  keeps each built public page at the edge for a day and clears it after every successful
+  deploy, so a Publish shows within seconds of going live. The file `init` writes carries
+  the CDN line with a switch, `SITE_CDN`, that starts `false`: Railway won't switch the CDN
+  on for a service with no public domain. Once the site has its domain, set it to `true`
+  and apply. Keep the line either way: an apply switches off a CDN the file doesn't
+  mention. To see it working, fetch a page twice with GET (HEAD isn't cached): the second
+  answer has `x-cache: HIT`.
 
 ### Render
 
@@ -651,7 +660,13 @@ domain, it uses `CF-Connecting-IP` instead. On a host's own address (`*.up.railw
   (the grey cloud) can be reached this way. On a VPS, also accept only your own zone's
   traffic: Authenticated Origin Pulls with your zone's own certificate, or a Cloudflare
   Tunnel.
-- **No "Cache Everything" rule over `/admin` or `/_caracms/*`.**
+- **No rule that caches pages, anywhere on the site.** Pages say `s-maxage=86400`, which
+  Cloudflare honours once a rule tells it to cache HTML, and a Publish clears the host's
+  cache, never Cloudflare's: such a rule would show old pages for a day. Cache the pages at
+  the host (on Railway, its CDN), and keep Cloudflare for redirects, bot fighting and DNS.
+- **Send visitors to a country's pages with a redirect rule at Cloudflare**, never from a
+  page that reads a request header: the host's cache keeps one copy of each page for
+  everyone.
 - **Bot Fight Mode** (the free plan's) can't exempt a path, so it may challenge GitHub's
   webhook. The once-a-minute check covers it.
 - **Cloudflare gives up on an answer after 100 seconds.** Publish answers within 60

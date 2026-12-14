@@ -142,6 +142,33 @@ member's own pushes deploy either way, so nothing looks wrong until the first Pu
 minute, with no approval asked. (Found on a docs site, 2026-11-09; fixed by the reconnect,
 checked 2026-11-11.)
 
+**Page caching: switch the CDN on once the site has its domain.** `caracms start` marks
+each built public page `s-maxage=86400`; Railway's CDN keeps it at the edge for a day and
+clears it after every successful deploy. Nothing to set for that: `CARACMS_PAGE_CACHE`
+unset means on, for a day, on Railway (`off` turns it off; a number of seconds sets the
+lifetime). The edge only keeps pages when the site service's CDN is on:
+
+- `init` writes the site service's `cdn` line with the switch `SITE_CDN` in the names
+  block, `false` in a new site, because Railway refuses to switch the CDN on for a service
+  with no public domain and the first apply would fail.
+- **Once the site has its domain, set `SITE_CDN` to `true`, plan, and apply.**
+- Never delete the `cdn` line, and keep `SITE_CDN` matching the dashboard: an apply makes
+  the CDN whatever the file says, and switches off one the file doesn't mention.
+- *Check:* `curl -s -D - -o /dev/null https://<domain>/` twice, with GET (HEAD isn't
+  cached). The second answer shows `x-cache: HIT`. `/admin` never does.
+
+**After making a site private or giving it a pre-launch password, check the old pages are
+gone.** The deploy that makes the change normally clears them, but a page the edge kept
+from the old server just after that clear stays readable for up to a day, since the edge
+answers before the site does. Fetch a page twice with GET: if either answer shows
+`x-cache: HIT`, run `railway cdn purge html` and check again.
+
+**If the domain is behind Cloudflare, no Cloudflare rule may cache pages** (the README's
+*Hosting → Behind Cloudflare*): a Publish clears Railway's cache, never Cloudflare's, so
+such a rule would show old pages for a day. Cloudflare is for country redirects, bot
+fighting and DNS. A country's pages are reached by a redirect rule at Cloudflare, never by
+a page reading a request header: the edge keeps one copy of each page for everyone.
+
 ### Render
 
 By hand, from the README's *Hosting → Render*: one instance (no autoscaling), the IP

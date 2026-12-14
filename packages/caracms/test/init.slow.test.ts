@@ -261,6 +261,8 @@ describe('weekend-bikes with --railway: the dry run, then --write, then again', 
 		assert.match(railway, /const GITHUB_REPO = "OWNER\/REPO";/, 'no remote: a placeholder, and a note');
 		assert.match(railway, /const BUILD_COMMAND = "pnpm build";\nconst START_COMMAND = "pnpm start";/);
 		assert.doesNotMatch(railway, /demo only|"\{\{(SITE|GITHUB_REPO|BUILD|START)\}\}"/);
+		assert.match(railway, /\nconst SITE_CDN = false;\n/, 'the CDN switch starts off: Railway refuses a CDN on a service with no domain');
+		assert.match(railway, /service\("site", \{[^]*?\n {4}cdn: \{ enabled: SITE_CDN, htmlCaching: "auto", purgeOnDeploy: "html" \},\n {4}env: \{/, 'the site always carries its cdn line');
 		for (const name of skillNames()) assertCopied(site, name);
 		// M9 check 9: the Tina skill is one of them, and the CLAUDE.md block says what it's for.
 		assert.deepEqual(skillNames(), ['caracms-adopt', 'caracms-blocks', 'caracms-content', 'caracms-hosting', 'caracms-starlight', 'caracms-tina', 'caracms-upgrade']);
@@ -907,6 +909,8 @@ describe('where the site runs: the services field, the move and the key (caracms
 		const railway = site.read('.railway/railway.ts');
 		assert.match(railway, /redis\("Redis"/);
 		assert.match(railway, /CARACMS_CLOUD_KEY: preserve\(\)/);
+		assert.match(railway, /\nconst SITE_CDN = false;\n/, 'cloud: the CDN switch starts off: Railway refuses a CDN on a service with no domain');
+		assert.match(railway, /service\("site", \{[^]*?\n {4}cdn: \{ enabled: SITE_CDN, htmlCaching: "auto", purgeOnDeploy: "html" \},\n {4}env: \{/, 'cloud: the site always carries its cdn line');
 		assert.doesNotMatch(railway, /\bbucket\s*\(|service\("imgproxy"|ghcr\.io/);
 		for (const name of REPLACED_NAMES) assert.doesNotMatch(railway, new RegExp(`\\b${name}\\b`), name);
 		assert.doesNotMatch(r.out, /The move to CaraCMS Cloud/, 'a fresh site has nothing to move');

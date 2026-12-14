@@ -91,7 +91,7 @@ function resolveDots(path) {
  */
 export function pathViews(url) {
 	const raw = rawPathOf(url);
-	if (raw === null) return { app: null, full: null, clean: false };
+	if (raw === null) return { app: null, full: null, clean: false, raw: null };
 	let app = null;
 	try {
 		const decoded = safeDecode(new URL('http://gate.invalid' + raw).pathname);
@@ -99,7 +99,7 @@ export function pathViews(url) {
 	} catch {}
 	const decoded = safeDecode(raw);
 	const full = decoded === null ? null : resolveDots(decoded.replace(/\\/g, '/').replace(/\/{2,}/g, '/'));
-	return { app, full, clean: isCleanPath(raw) };
+	return { app, full, clean: isCleanPath(raw), raw };
 }
 
 /** A path as sent with nothing a normaliser would change: see `pathViews`. */
@@ -366,6 +366,8 @@ export function pageBesideFolder(clientDir, views) {
 	return path + '.html';
 }
 
+const hasDotSegment = (path) => path.split('/').some((segment) => segment.startsWith('.'));
+
 /**
  * Whether the adapter's static handler will answer this request with a prerendered page: an
  * `.html` file under `clientDir`, found the way the handler finds it (@astrojs/node →
@@ -381,10 +383,12 @@ export function prerenderedPage(clientDir, views, pages = {}) {
 	if (!clientDir || path === null || views.app !== path || !views.clean) return false;
 	const base = typeof pages.base === 'string' ? pages.base.replace(/\/+$/, '') : '';
 	if (base) {
+		// The handler takes the base off the path as sent, so `/%64ocs/…` is no page under `/docs` to it.
+		if (typeof views.raw !== 'string' || (views.raw !== base && !views.raw.startsWith(base + '/'))) return false;
 		if (path !== base && !path.startsWith(base + '/')) return false;
 		path = path.slice(base.length) || '/';
 	}
-	if (path.split('/').some((segment) => segment.startsWith('.'))) return false;
+	if (hasDotSegment(path)) return false;
 	const root = resolve(clientDir);
 	const under = (rel) => {
 		const file = resolve(root, '.' + rel);
@@ -875,7 +879,10 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 			const file = guarded ? null : pageBesideFolder(clientDir, views);
 			const raw = rawPathOf(req.url);
 			const beside = file !== null && raw !== null;
-			if (cacheSeconds !== null && !guarded && !unchecked && (beside || prerenderedPage(clientDir, views, pages))) cachePage(res, cacheSeconds);
+			// A page beside a folder is a file too, but only a plainly written address is sure to be
+			// answered from it: the handler refuses a dressed-up one and hands the request to the app.
+			const page = beside ? views.clean && !hasDotSegment(file) : prerenderedPage(clientDir, views, pages);
+			if (cacheSeconds !== null && !guarded && !unchecked && page) cachePage(res, cacheSeconds);
 			if (beside) {
 				req.url = raw + '.html' + req.url.slice(raw.length);
 			} else if (!guarded && redirects.length) {

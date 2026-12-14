@@ -74,8 +74,8 @@ upgrade itself.
   Publish never clears Cloudflare's cache. Before upgrading a site behind Cloudflare, check
   its zone and remove any such rule. Nothing else: no code change.
 - **Shows:** nothing new in the editor. The start-up banner has a `page caching:` line. A
-  built public page answers `Cache-Control: public, max-age=0, s-maxage=86400`; a page
-  fetched with the pre-launch password answers `private, no-cache`.
+  built public page answers `Cache-Control: public, max-age=0, s-maxage=86400`; whatever
+  the pre-launch password lets through answers `private, no-cache`, files as well as pages.
 - **Adopt:** in a site's `.railway/railway.ts`, give the `site` service its `cdn` line, so a
   later apply doesn't switch the CDN off: `const SITE_CDN = true;` in the names block (`false`
   if the service's CDN is off in Railway's dashboard, or it has no public domain yet) and

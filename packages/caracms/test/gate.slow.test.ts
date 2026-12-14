@@ -92,7 +92,7 @@ export const handler = (req, res) => {
 		return;
 	}
 	if (stubStatic(req, res, path)) return;
-	if (path === '/like-a-page' || path === '/admin/like-a-page') {
+	if (path === '/like-a-page' || path === '/admin/like-a-page' || (process.env.STUB_STATIC && path.endsWith('advisory.html'))) {
 		// An on-demand route that happens to send exactly what a prerendered page carries.
 		res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=0', etag: 'W/"stub-1"' });
 		res.end('<h1>on demand</h1>');
@@ -1357,6 +1357,12 @@ describe('pages a CDN in front may keep (CARACMS_PAGE_CACHE)', () => {
 			assert.equal(page.status, 200, path);
 			assert.equal(cache(page), PAGE, path);
 		}
+		// Dressed up, the address is still the page beside the folder to the gate, but the handler
+		// refuses it and the app answers: never marked for the edge.
+		for (const path of ['/services\\advisory', '/%2e%2e/services/advisory', '/services//advisory']) {
+			const res = await ask(server.port, path);
+			assert.doesNotMatch(String(cache(res)), /s-maxage/, path);
+		}
 		server.stop();
 	});
 
@@ -1437,6 +1443,8 @@ describe('pages a CDN in front may keep (CARACMS_PAGE_CACHE)', () => {
 		assert.equal(is('/docs/about/', { base: '/docs' }), true);
 		assert.equal(is('/docs', { base: '/docs/' }), true);
 		assert.equal(is('/about/', { base: '/docs' }), false);
+		// The handler takes the base off the address as sent: an encoded base is no base to it.
+		for (const path of ['/%64ocs/about/', '/%64ocs', '/%64ocs/index.html']) assert.equal(is(path, { base: '/docs' }), false, path);
 		assert.equal(prerenderedPage(undefined, pathViews('/')), false);
 	});
 

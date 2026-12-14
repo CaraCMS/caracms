@@ -67,7 +67,7 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
-### Unreleased
+### 0.30.0
 
 - **Breaks:** a Cloudflare rule that caches pages ("Cache Everything", or a cache rule
   covering HTML) would now keep them for a day, since pages say `s-maxage=86400` and a

@@ -20,7 +20,8 @@
 //   PORT (default 8080), HOST (default 0.0.0.0), the site's address (Astro's `site` from
 //   dist/server/caracms-build.json, else SITE_URL, else RAILWAY_PUBLIC_DOMAIN),
 //   CARACMS_PRELAUNCH (`user:password`; set but not that shape, it exits), CARACMS_SECURITY_HEADERS
-//   (`off` or `no-hsts`; anything else set, it exits), CARACMS_CLIENT_IP_HEADER (else the detected
+//   (`off` or `no-hsts`; anything else set, it exits), CARACMS_PAGE_CACHE (`off` or seconds; unset,
+//   a day on Railway and off elsewhere; anything else set, it exits), CARACMS_CLIENT_IP_HEADER (else the detected
 //   host's default; with neither, it exits with the fix), and content/site-settings.json →
 //   brand.name and redirects.
 
@@ -28,7 +29,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ACCESS_ENTRY_FILE, createGate, describeClientIpSource, markProcessGated, parsePrelaunch, parseSiteUrl, prelaunchProblem, publicAddress, readBuildInfo, readClientIpSource, readRedirects, securityHeadersMode } from './gate.mjs';
+import { ACCESS_ENTRY_FILE, createGate, describeClientIpSource, markProcessGated, pageCacheSetting, parsePrelaunch, parseSiteUrl, prelaunchProblem, publicAddress, readBuildInfo, readClientIpSource, readRedirects, securityHeadersMode } from './gate.mjs';
 
 const USAGE = `Usage: caracms <command>, from the site's root
 
@@ -81,6 +82,14 @@ function clientDirOf(options, root) {
 	}
 }
 
+/** Seconds as the banner says them: whole days or hours where they are, else seconds. */
+function duration(seconds) {
+	const say = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+	if (seconds % 86400 === 0) return say(seconds / 86400, 'day');
+	if (seconds % 3600 === 0) return say(seconds / 3600, 'hour');
+	return say(seconds, 'second');
+}
+
 async function start() {
 	const root = process.cwd();
 	const entry = join(root, 'dist/server/entry.mjs');
@@ -100,6 +109,8 @@ async function start() {
 	if (badPassword) fatal(badPassword);
 	const headers = securityHeadersMode(process.env.CARACMS_SECURITY_HEADERS);
 	if (headers.problem) fatal(headers.problem);
+	const pageCache = pageCacheSetting(process.env);
+	if (pageCache.problem) fatal(pageCache.problem);
 
 	// A built site is a production server: the submissions store and the email sender read NODE_ENV (M6 Decision 7),
 	// and this command is the one thing that starts the built site. An explicit NODE_ENV is left as it is.
@@ -145,6 +156,8 @@ async function start() {
 		redirects: readRedirects(root),
 		visibility,
 		access,
+		pageCache: pageCache.seconds,
+		pages: buildInfo?.pages,
 	});
 
 	const server = createServer(gate);
@@ -159,8 +172,18 @@ async function start() {
 		const password = parsePrelaunch(prelaunch) ? 'on (CARACMS_PRELAUNCH)' : 'off';
 		const shownVisibility =
 			visibility === 'private' ? `private: signed-in readers and editors only${access ? '' : " (the sign-in check didn't load: every page answers 503)"}` : visibility === 'unlisted' ? 'unlisted: open to anyone with the address, kept out of search' : 'public';
+		const caching =
+			pageCache.seconds === null
+				? pageCache.from === 'host'
+					? 'off (on by default only on Railway; CARACMS_PAGE_CACHE=<seconds> turns it on)'
+					: 'off (CARACMS_PAGE_CACHE)'
+				: visibility === 'private'
+					? 'off (the site is private)'
+					: parsePrelaunch(prelaunch)
+						? 'off (the pre-launch password is on)'
+						: `on: a CDN in front may keep a page for ${duration(pageCache.seconds)} (${pageCache.from === 'Railway' ? "Railway's default" : 'CARACMS_PAGE_CACHE'})`;
 		console.log(
-			`caracms start: listening on http://${shown}\n  client IP: ${describeClientIpSource(ipSource)}\n  indexing: ${visibility === 'public' ? indexing : 'never indexable (the site is ' + visibility + ')'}\n  visibility: ${shownVisibility}\n  pre-launch password: ${password}\n  security headers: ${headers.mode === 'on' ? 'on' : headers.mode === 'no-hsts' ? 'on, without Strict-Transport-Security (CARACMS_SECURITY_HEADERS)' : 'off (CARACMS_SECURITY_HEADERS)'}`,
+			`caracms start: listening on http://${shown}\n  client IP: ${describeClientIpSource(ipSource)}\n  indexing: ${visibility === 'public' ? indexing : 'never indexable (the site is ' + visibility + ')'}\n  visibility: ${shownVisibility}\n  pre-launch password: ${password}\n  security headers: ${headers.mode === 'on' ? 'on' : headers.mode === 'no-hsts' ? 'on, without Strict-Transport-Security (CARACMS_SECURITY_HEADERS)' : 'off (CARACMS_SECURITY_HEADERS)'}\n  page caching: ${caching}`,
 		);
 	});
 

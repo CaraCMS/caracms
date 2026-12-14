@@ -23,6 +23,9 @@
 //   5. Site Settings' redirects, on what would be a 404: a prerendered 404 page never
 //      reaches Astro's middleware (redirect-middleware.ts, which serves them in dev).
 //   6. The adapter's own handler (static files first, then Astro).
+//
+// On the way out, a prerendered page of a public or unlisted site with no pre-launch
+// password is sent with `s-maxage`, so the CDN in front may keep it (`CARACMS_PAGE_CACHE`).
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
@@ -256,6 +259,9 @@ export function passwordAttempts({ now = Date.now, max = PRELAUNCH_ATTEMPTS.max,
  */
 export const BUILD_INFO_FILE = 'caracms-build.json';
 
+/** Astro's `build.format` values. */
+const PAGE_FORMATS = ['directory', 'file', 'preserve'];
+
 /** The app's answer to a private site's gate, emitted beside the server's entry (src/live/access/entry.ts; index.ts → `ACCESS_ENTRY_FILE`). */
 export const ACCESS_ENTRY_FILE = 'caracms-access.mjs';
 
@@ -263,7 +269,7 @@ export const ACCESS_ENTRY_FILE = 'caracms-access.mjs';
  * `dist/server/caracms-build.json` under `root`, or null when it's missing, unreadable or
  * not an object (a site built before the file existed): the address chain then starts at
  * `SITE_URL`.
- * @returns {{ site: string | null, commit: string | null, visibility: 'public' | 'unlisted' | 'private' } | null}
+ * @returns {{ site: string | null, commit: string | null, visibility: 'public' | 'unlisted' | 'private', pages: { format: string, base: string } } | null}
  */
 export function readBuildInfo(root) {
 	let info;
@@ -275,7 +281,10 @@ export function readBuildInfo(root) {
 	if (!info || typeof info !== 'object' || Array.isArray(info)) return null;
 	const text = (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
 	const visibility = VISIBILITIES.includes(info.visibility) ? info.visibility : 'public';
-	return { site: text(info.site), commit: text(info.commit), visibility };
+	// How the build laid its pages out (Astro's `build.format` and `base`): `prerenderedPage` reads them.
+	const format = PAGE_FORMATS.includes(info.pages?.format) ? info.pages.format : 'directory';
+	const base = typeof info.pages?.base === 'string' && info.pages.base.startsWith('/') ? info.pages.base : '/';
+	return { site: text(info.site), commit: text(info.commit), visibility, pages: { format, base } };
 }
 
 /**
@@ -355,6 +364,43 @@ export function pageBesideFolder(clientDir, views) {
 	if (!folder.startsWith(root + sep)) return null;
 	if (!isDirectory(folder) || isFile(join(folder, 'index.html')) || !isFile(folder + '.html')) return null;
 	return path + '.html';
+}
+
+/**
+ * Whether the adapter's static handler will answer this request with a prerendered page: an
+ * `.html` file under `clientDir`, found the way the handler finds it (@astrojs/node →
+ * serve-static). Decided from the file on disk, never from the response's headers: a site's
+ * own on-demand route can send the very headers a static page carries, and the edge must
+ * never keep one of those. False for anything in doubt: a path the two views don't agree on
+ * or that isn't written plainly, a dot segment (the handler refuses dotfiles and hands the
+ * request on), a file that isn't `.html`.
+ * @param {{ format?: string, base?: string }} [pages] the build's `build.format` and `base`
+ */
+export function prerenderedPage(clientDir, views, pages = {}) {
+	let path = views.full;
+	if (!clientDir || path === null || views.app !== path || !views.clean) return false;
+	const base = typeof pages.base === 'string' ? pages.base.replace(/\/+$/, '') : '';
+	if (base) {
+		if (path !== base && !path.startsWith(base + '/')) return false;
+		path = path.slice(base.length) || '/';
+	}
+	if (path.split('/').some((segment) => segment.startsWith('.'))) return false;
+	const root = resolve(clientDir);
+	const under = (rel) => {
+		const file = resolve(root, '.' + rel);
+		return file.startsWith(root + sep) ? file : null;
+	};
+	const page = (rel) => {
+		const file = under(rel);
+		return file !== null && isFile(file);
+	};
+	if (path.endsWith('/')) return page(path + 'index.html');
+	const last = path.slice(path.lastIndexOf('/') + 1);
+	if (last.includes('.')) return /\.html$/i.test(last) && page(path);
+	const folder = under(path);
+	if (folder !== null && isDirectory(folder)) return page(path + '/index.html');
+	// Only these formats write `about.html` for /about, and only then does the handler try it.
+	return (pages.format === 'file' || pages.format === 'preserve') && page(path + '.html');
 }
 
 /**
@@ -652,6 +698,26 @@ export function securityHeadersMode(raw) {
 	return { problem: `CARACMS_SECURITY_HEADERS must be "off", "no-hsts", "on" or unset (got "${String(raw).trim()}"). Unset, the server adds nosniff, a referrer policy, a frame rule on the editor and, over https, Strict-Transport-Security; "no-hsts" leaves that last one out.` };
 }
 
+/** How long the edge keeps a page when `CARACMS_PAGE_CACHE` doesn't say: a day. */
+export const PAGE_CACHE_SECONDS = 86400;
+
+/**
+ * `CARACMS_PAGE_CACHE`: whether prerendered pages are sent with `s-maxage`, and for how long.
+ * Unset, it is on for a day on Railway, whose CDN clears its pages after every deploy, and off
+ * anywhere else: any shared cache in front reads `s-maxage`, and one that isn't cleared on
+ * deploy would show old pages after a Publish. `off`, or a whole number of seconds, says so on
+ * any host. `seconds` is null when off; `problem` is the sentence `caracms start` exits with.
+ * @returns {{ seconds: number | null, from: 'Railway' | 'host' | 'CARACMS_PAGE_CACHE', problem?: undefined } | { problem: string }}
+ */
+export function pageCacheSetting(env = process.env) {
+	const raw = env.CARACMS_PAGE_CACHE;
+	const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+	if (value === '') return isSet(env.RAILWAY_ENVIRONMENT_ID) ? { seconds: PAGE_CACHE_SECONDS, from: 'Railway' } : { seconds: null, from: 'host' };
+	if (value === 'off') return { seconds: null, from: 'CARACMS_PAGE_CACHE' };
+	if (/^\d+$/.test(value) && Number(value) >= 1 && Number.isSafeInteger(Number(value))) return { seconds: Number(value), from: 'CARACMS_PAGE_CACHE' };
+	return { problem: `CARACMS_PAGE_CACHE must be "off", a whole number of seconds (1 or more) or unset (got "${String(raw).trim()}"). It is how long a CDN in front of the site may keep a page: unset, a day on Railway and off elsewhere.` };
+}
+
 /** The gate's own headers on this response: `on404` leaves them on when it replaces what the site wrote. */
 const KEPT_HEADERS = Symbol('caracms.keptHeaders');
 
@@ -668,12 +734,14 @@ const isHttps = (req) => {
  *   visibility?: 'public' | 'unlisted' | 'private',
  *   access?: ((question: { cookie: string | null, authorization: string | null, key: string | null, keysOn: boolean }) => Promise<
  *     { kind: 'none' } | { kind: 'unavailable' } | { kind: 'pass', via: 'cookie' | 'key', reader: string, setCookie: string | null }>) | null,
- *   accessTimeoutMs?: number, securityHeaders?: string }} options
+ *   accessTimeoutMs?: number, securityHeaders?: string, pageCache?: number | null,
+ *   pages?: { format?: string, base?: string } }} options
  *   `access` is the app's answer (src/live/access/entry.ts), null when it couldn't be loaded: a
  *   private site then answers 503 on every checked path. `securityHeaders` is one of
- *   `SECURITY_HEADERS_MODES`.
+ *   `SECURITY_HEADERS_MODES`. `pageCache` is the seconds a CDN may keep a prerendered page
+ *   (`pageCacheSetting`), null for never; `pages` is how the build laid its pages out.
  */
-export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandName, clientDir, redirects = [], log = (line) => console.error(line), visibility = 'public', access = null, accessTimeoutMs = ACCESS_TIMEOUT_MS, securityHeaders = 'on' }) {
+export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandName, clientDir, redirects = [], log = (line) => console.error(line), visibility = 'public', access = null, accessTimeoutMs = ACCESS_TIMEOUT_MS, securityHeaders = 'on', pageCache = null, pages = {} }) {
 	if (!SECURITY_HEADERS_MODES.includes(securityHeaders)) throw new Error(`createGate: securityHeaders must be one of ${SECURITY_HEADERS_MODES.join(', ')}.`);
 	if (!VISIBILITIES.includes(visibility)) throw new Error(`createGate: visibility must be one of ${VISIBILITIES.join(', ')}.`);
 	if (!CLIENT_IP_SOURCES.includes(clientIpSource)) throw new Error(`createGate: clientIpSource must be one of ${CLIENT_IP_SOURCES.join(', ')}.`);
@@ -682,6 +750,10 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 	const badPassword = prelaunchProblem(prelaunch);
 	if (badPassword) throw new Error(`createGate: ${badPassword}`);
 	const password = parsePrelaunch(prelaunch) ? sha256(Buffer.from(trimPrelaunch(prelaunch), 'utf8')) : null;
+	if (pageCache !== null && !(Number.isSafeInteger(pageCache) && pageCache >= 1)) throw new Error('createGate: pageCache must be a whole number of seconds, 1 or more, or null.');
+	// The edge answers before the gate does, so a page it keeps is a page anyone can read: never
+	// on a private site, and never while the pre-launch password is on.
+	const cacheSeconds = visibility !== 'private' && !password ? pageCache : null;
 	const attempts = passwordAttempts();
 	const realm = `${cleanRealmName(brandName) || NEUTRAL_REALM_NAME} (not launched yet)`;
 
@@ -785,6 +857,9 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 		// A path let through without the password (or a private site's pass) shows a visitor who has
 		// neither only what is really there: the site's own 404 page carries its name and its menu.
 		const unchecked = isPasswordExempt(views) && (visibility === 'private' || (password !== null && !rightPassword(req)));
+		// What the password let through is for the people who have it: the request carried a
+		// credential, and a shared cache may still keep a `public` answer to one.
+		if (passed) keepPrivate(res, null);
 		serve(req, res, views, guarded, indexable, unchecked);
 	};
 
@@ -799,7 +874,9 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 			// (As sent, plus `.html`: the views are decoded, the request target mustn't be.)
 			const file = guarded ? null : pageBesideFolder(clientDir, views);
 			const raw = rawPathOf(req.url);
-			if (file && raw !== null) {
+			const beside = file !== null && raw !== null;
+			if (cacheSeconds !== null && !guarded && !unchecked && (beside || prerenderedPage(clientDir, views, pages))) cachePage(res, cacheSeconds);
+			if (beside) {
 				req.url = raw + '.html' + req.url.slice(raw.length);
 			} else if (!guarded && redirects.length) {
 				// 5. A redirect, only where the site answers 404: a real page always wins.
@@ -888,8 +965,54 @@ export function createGate({ handler, clientIpSource, siteUrl, prelaunch, brandN
 }
 
 /**
- * A private site's responses are for one person: whatever the handler says, a shared cache
- * never keeps one (`private`, revalidated each time, unless the handler already said
+ * Folds `writeHead`'s headers argument (an object, `[k, v]` pairs or a flat list) into the
+ * response and takes it out of `rest`, so the head about to go out can be read and adjusted.
+ */
+function foldHeaders(res, rest) {
+	const i = rest.findIndex((a) => a !== undefined && typeof a !== 'string');
+	if (i === -1) return;
+	const headers = rest[i];
+	rest.splice(i, 1);
+	const pairs = !Array.isArray(headers)
+		? Object.entries(headers ?? {})
+		: headers.length > 0 && Array.isArray(headers[0])
+			? headers
+			: headers.flatMap((v, j) => (j % 2 ? [] : [[v, headers[j + 1]]]));
+	const seen = new Set();
+	for (const [name, value] of pairs) {
+		const lower = String(name).toLowerCase();
+		if (seen.has(lower) && typeof res.appendHeader === 'function') res.appendHeader(name, value);
+		else res.setHeader(name, value);
+		seen.add(lower);
+	}
+}
+
+/**
+ * A prerendered page may be kept by the CDN in front for `seconds`: browsers still check
+ * back on every visit (`max-age=0`), and the edge answers them. Only the page itself (200 as
+ * HTML) and the 304 that answers a conditional request for it: a cache takes its stored
+ * headers from a 304, so one without `s-maxage` would have the edge asking on every request
+ * once its copy ran out. Left alone: a response that sets a cookie, one that already says
+ * `private` or `no-store`, and one that names its own `s-maxage`.
+ */
+function cachePage(res, seconds) {
+	const writeHead = res.writeHead;
+	res.writeHead = function (status, ...rest) {
+		if (!res.headersSent && (status === 200 || status === 304)) {
+			foldHeaders(res, rest);
+			const html = status === 304 || /^text\/html\b/i.test(String(res.getHeader('content-type') ?? ''));
+			const cache = String(res.getHeader('cache-control') ?? '');
+			if (html && res.getHeader('set-cookie') === undefined && !/\b(private|no-store|s-maxage)\b/i.test(cache)) {
+				res.setHeader('Cache-Control', `public, max-age=0, s-maxage=${seconds}`);
+			}
+		}
+		return writeHead.call(res, status, ...rest);
+	};
+}
+
+/**
+ * A private site's responses are for one person (and so is what the pre-launch password let
+ * through): whatever the handler says, a shared cache never keeps one (`private`, revalidated each time, unless the handler already said
  * `private` or `no-store`: the files route's own private rule, the `/mcp` page's no-store).
  * `setCookie` (a renewed session) is added to whatever cookies the handler sets.
  */
@@ -897,24 +1020,7 @@ function keepPrivate(res, setCookie) {
 	const writeHead = res.writeHead;
 	res.writeHead = function (status, ...rest) {
 		if (!res.headersSent) {
-			// Fold a headers argument into the response first, so it can be read and adjusted.
-			const i = rest.findIndex((a) => a !== undefined && typeof a !== 'string');
-			if (i !== -1) {
-				const headers = rest[i];
-				rest.splice(i, 1);
-				const pairs = !Array.isArray(headers)
-					? Object.entries(headers ?? {})
-					: headers.length > 0 && Array.isArray(headers[0])
-						? headers
-						: headers.flatMap((v, j) => (j % 2 ? [] : [[v, headers[j + 1]]]));
-				const seen = new Set();
-				for (const [name, value] of pairs) {
-					const lower = String(name).toLowerCase();
-					if (seen.has(lower) && typeof res.appendHeader === 'function') res.appendHeader(name, value);
-					else res.setHeader(name, value);
-					seen.add(lower);
-				}
-			}
+			foldHeaders(res, rest);
 			const cache = String(res.getHeader('cache-control') ?? '');
 			if (!/\b(private|no-store)\b/i.test(cache)) res.setHeader('Cache-Control', 'private, no-cache');
 			if (setCookie) {

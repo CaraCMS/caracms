@@ -423,7 +423,7 @@ async function loadSiteEnv(mode: string, root: string): Promise<Record<string, s
  * entry (`dist/server/caracms-build.json`) for `caracms start`'s gate, which can't import
  * the site: `{ "site": "https://example.com" | null, "commit": "<sha>" | null }`. `site` is
  * Astro's `site` as built (the config's, else SITE_URL's: `siteAddress`); `commit` is
- * `buildCommit()`'s; `visibility` the config's.
+ * `buildCommit()`'s; `visibility` the config's; `pages` Astro's `build.format` and `base`.
  */
 export const BUILD_INFO_FILE = 'caracms-build.json';
 /** The app's answer to a private site's gate (live/access/entry.ts), beside the server's entry; bin/gate.mjs reads the same name. */
@@ -433,6 +433,8 @@ export interface BuildInfo {
 	commit: string | null;
 	/** Who can read the site (the config's `visibility`): the gate decides unlisted and private from it. */
 	visibility: Visibility;
+	/** How the build laid its pages out, so the gate can tell a prerendered page by its file: set once the config is final. */
+	pages?: { format: 'directory' | 'file' | 'preserve'; base: string };
 }
 
 export default function caracms(config: SiteConfig): AstroIntegration {
@@ -607,6 +609,7 @@ export default function caracms(config: SiteConfig): AstroIntegration {
 			},
 			'astro:config:done': ({ injectTypes, config: done }) => {
 				serverDir = done.build.server;
+				if (buildInfo) buildInfo.pages = { format: done.build.format, base: done.base };
 				injectTypes({ filename: 'caracms.d.ts', content: '/// <reference types="caracms/virtual" />\n' });
 			},
 		},

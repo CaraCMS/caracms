@@ -22,6 +22,9 @@ import {
 	isNeverIndexableHostname,
 	isPlatformHost,
 	normaliseIp,
+	pageCacheSetting,
+	prerenderedPage,
+	pathViews,
 	parseRedirects as gateParseRedirects,
 	parseSiteUrl,
 	passwordAttempts,
@@ -43,6 +46,37 @@ const bin = fileURLToPath(new URL('../bin/caracms.mjs', import.meta.url));
 const binDir = fileURLToPath(new URL('../bin/', import.meta.url));
 
 const STUB_ENTRY = `
+import { readFileSync as stubRead, statSync as stubStat } from 'node:fs';
+import { join as stubJoin } from 'node:path';
+const stubIs = (path, kind) => { try { return stubStat(path)[kind](); } catch { return false; } };
+/**
+ * With STUB_STATIC set, files under dist/client are answered first and the way the adapter's
+ * static handler does it (\`send\`): headers one by one, \`public, max-age=0\` and an ETag,
+ * an implicit head, a 304 with no Content-Type for a matching If-None-Match. \`file\` also
+ * tries \`<path>.html\`, as the handler does for build.format 'file'.
+ */
+function stubStatic(req, res, path) {
+	if (!process.env.STUB_STATIC || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
+	const root = stubJoin(process.cwd(), 'dist/client');
+	const rel = decodeURIComponent(path);
+	// \`send\` refuses dotfiles, and the request goes on to the app.
+	if (rel.split('/').some((segment) => segment.startsWith('.'))) return false;
+	let file = rel.endsWith('/') || stubIs(stubJoin(root, rel), 'isDirectory') ? stubJoin(root, rel, 'index.html') : stubJoin(root, rel);
+	if (!stubIs(file, 'isFile') && process.env.STUB_STATIC === 'file' && !rel.endsWith('/')) file = stubJoin(root, rel + '.html');
+	if (!stubIs(file, 'isFile')) return false;
+	const etag = 'W/"stub-1"';
+	res.setHeader('Cache-Control', 'public, max-age=0');
+	res.setHeader('ETag', etag);
+	if (rel.startsWith('/with-cookie')) res.setHeader('Set-Cookie', 'seen=1; Path=/');
+	if (req.headers['if-none-match'] === etag) {
+		res.statusCode = 304;
+		res.end();
+		return true;
+	}
+	res.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.xml') ? 'application/xml' : 'text/plain; charset=utf-8');
+	res.end(req.method === 'HEAD' ? undefined : stubRead(file));
+	return true;
+}
 const autostart = process.env.ASTRO_NODE_AUTOSTART;
 // The gate's mark (Decision 8), as the site's own code sees it when it loads.
 const gatedAtImport = globalThis[Symbol.for('caracms.gated')] === true;
@@ -50,6 +84,31 @@ const attempts = new Map();
 export const options = { mode: 'standalone' };
 export const handler = (req, res) => {
 	const path = req.url.split('?')[0];
+	if (path === '/moved') {
+		// The adapter's trailing-slash redirect for a folder that is a page.
+		res.statusCode = 301;
+		res.setHeader('Location', '/moved/');
+		res.end();
+		return;
+	}
+	if (stubStatic(req, res, path)) return;
+	if (path === '/like-a-page' || path === '/admin/like-a-page') {
+		// An on-demand route that happens to send exactly what a prerendered page carries.
+		res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=0', etag: 'W/"stub-1"' });
+		res.end('<h1>on demand</h1>');
+		return;
+	}
+	if (path === '/own-cache') {
+		res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'public, s-maxage=30' });
+		res.end('<h1>own</h1>');
+		return;
+	}
+	if (path === '/mcp') {
+		// The docs kit's open /mcp page, to a browser: HTML that varies by Accept, with no Cache-Control.
+		res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', vary: 'Accept' });
+		res.end('<h1>Connect</h1>');
+		return;
+	}
 	if (path === '/_astro/app.css' || path === '/favicon.svg') {
 		// As \`send\` does: headers one by one, then the body.
 		res.setHeader('Content-Type', path.endsWith('.css') ? 'text/css' : 'image/svg+xml');
@@ -923,11 +982,11 @@ describe('never indexable: hosts’ own addresses and bare IPs, whatever SITE_UR
 		const file = join(root, 'dist/server/caracms-build.json');
 		assert.equal(readBuildInfo(root), null, 'missing');
 		writeFileSync(file, '{"site":"https://example.com","commit":"abc123"}\n');
-		assert.deepEqual(readBuildInfo(root), { site: 'https://example.com', commit: 'abc123', visibility: 'public' }, 'a build with no visibility is public');
+		assert.deepEqual(readBuildInfo(root), { site: 'https://example.com', commit: 'abc123', visibility: 'public', pages: { format: 'directory', base: '/' } }, 'a build with no visibility is public, and its pages are laid out the default way');
 		writeFileSync(file, '{"site":null,"commit":null}');
-		assert.deepEqual(readBuildInfo(root), { site: null, commit: null, visibility: 'public' });
+		assert.deepEqual(readBuildInfo(root), { site: null, commit: null, visibility: 'public', pages: { format: 'directory', base: '/' } });
 		writeFileSync(file, '{"site":7}');
-		assert.deepEqual(readBuildInfo(root), { site: null, commit: null, visibility: 'public' });
+		assert.deepEqual(readBuildInfo(root), { site: null, commit: null, visibility: 'public', pages: { format: 'directory', base: '/' } });
 		for (const visibility of ['unlisted', 'private']) {
 			writeFileSync(file, JSON.stringify({ site: 'https://example.com', commit: null, visibility }));
 			assert.equal(readBuildInfo(root)!.visibility, visibility);
@@ -1206,3 +1265,183 @@ describe('the headers every response carries unless the site sets its own', () =
 	});
 });
 
+
+describe('pages a CDN in front may keep (CARACMS_PAGE_CACHE)', () => {
+	const PAGE = 'public, max-age=0, s-maxage=86400';
+	const RAILWAY = { RAILWAY_ENVIRONMENT_ID: 'env-1', STUB_STATIC: '1' };
+	const cache = (res: Reply) => res.headers['cache-control'];
+
+	/** A built site: prerendered pages and other files under dist/client, and the build info beside the entry. */
+	function builtSite({ visibility = 'public', format = 'directory', redirects = [] as unknown }: { visibility?: string; format?: string; redirects?: unknown } = {}) {
+		const root = site();
+		const files = [
+			'index.html',
+			'about/index.html',
+			'404.html',
+			'administrator/index.html',
+			'admin/like-a-page/index.html',
+			'moved/index.html',
+			'with-cookie/index.html',
+			'sitemap.xml',
+			'llms.txt',
+			'guides/start.md',
+			'.hidden/index.html',
+			...(format === 'file' ? ['pricing.html', 'services/advisory.html', 'services/advisory/rent-reviews.html'] : []),
+		];
+		for (const file of files) {
+			mkdirSync(join(root, 'dist/client', file, '..'), { recursive: true });
+			writeFileSync(join(root, 'dist/client', file), `file ${file}`);
+		}
+		writeFileSync(join(root, 'dist/server/caracms-build.json'), JSON.stringify({ site: 'https://site.test', commit: null, visibility, pages: { format, base: '/' } }));
+		mkdirSync(join(root, 'content'), { recursive: true });
+		writeFileSync(join(root, 'content/site-settings.json'), JSON.stringify({ title: 'Site Settings', redirects }));
+		return root;
+	}
+
+	test('a prerendered page is sent with s-maxage and keeps its ETag: GET, HEAD and the 304', async () => {
+		const server = await startServer(builtSite(), RAILWAY);
+		assert.match(server.log(), /page caching: on: a CDN in front may keep a page for 1 day \(Railway's default\)/);
+		for (const path of ['/', '/about/', '/about', '/about/index.html', '/administrator/', '/?utm_source=x']) {
+			const page = await ask(server.port, path);
+			assert.equal(page.status, 200, path);
+			assert.equal(cache(page), PAGE, path);
+			assert.equal(page.headers.etag, 'W/"stub-1"', path);
+		}
+		const head = await ask(server.port, '/about/', { method: 'HEAD' });
+		assert.equal(head.status, 200);
+		assert.equal(cache(head), PAGE);
+		const unchanged = await ask(server.port, '/about/', { headers: { 'If-None-Match': 'W/"stub-1"' } });
+		assert.equal(unchanged.status, 304);
+		assert.equal(cache(unchanged), PAGE, 'a cache takes its stored headers from the 304');
+		assert.equal(unchanged.headers['content-type'], undefined);
+		server.stop();
+	});
+
+	test('everything that is not a prerendered page goes out as it was', async () => {
+		const server = await startServer(builtSite({ redirects: [{ from: '/old', to: '/about' }] }), RAILWAY);
+		const same: [string, string | undefined, number][] = [
+			['/contact', undefined, 200], // on demand, no Cache-Control
+			['/like-a-page', 'public, max-age=0', 200], // on demand, with a static page's very headers
+			['/admin/like-a-page', 'public, max-age=0', 200], // the editor's paths, even with a file there
+			['/admin/like-a-page/', 'public, max-age=0', 200],
+			['/mcp', undefined, 200],
+			['/health', undefined, 200],
+			['/nope', undefined, 404],
+			['/moved', undefined, 301],
+			['/old', 'no-cache', 301],
+			['/_astro/app.css', 'public, max-age=31536000, immutable', 200],
+			['/sitemap.xml', 'public, max-age=0', 200],
+			['/llms.txt', 'public, max-age=0', 200],
+			['/guides/start.md', 'public, max-age=0', 200],
+			['/files/a.pdf', 'public, max-age=31536000, immutable', 200],
+			['/robots.txt', 'public, max-age=300', 200],
+			['/with-cookie/', 'public, max-age=0', 200], // a page that sets a cookie is one person's
+			['/own-cache', 'public, s-maxage=30', 200],
+			['/.hidden/', undefined, 404],
+			['/about/../about/', undefined, 404], // not written plainly: the stub has no such file, and the gate adds nothing
+		];
+		for (const [path, want, status] of same) {
+			const res = await ask(server.port, path);
+			assert.equal(res.status, status, path);
+			assert.equal(cache(res), want, path);
+		}
+		assert.equal(cache(await ask(server.port, '/mcp', { headers: { Accept: 'text/html' } })), undefined);
+		assert.equal(cache(await ask(server.port, '/about/', { method: 'POST' })), undefined, 'only GET and HEAD');
+		server.stop();
+	});
+
+	test("build.format 'file': a page is its .html file, beside a folder of the same name too", async () => {
+		const server = await startServer(builtSite({ format: 'file' }), { ...RAILWAY, STUB_STATIC: 'file' });
+		for (const path of ['/pricing', '/pricing.html', '/services/advisory', '/services/advisory/rent-reviews']) {
+			const page = await ask(server.port, path);
+			assert.equal(page.status, 200, path);
+			assert.equal(cache(page), PAGE, path);
+		}
+		server.stop();
+	});
+
+	test('the pre-launch password: nothing is kept, and what the password let through is private', async () => {
+		const server = await startServer(builtSite(), { ...RAILWAY, CARACMS_PRELAUNCH: 'site:open-sesame' });
+		assert.match(server.log(), /page caching: off \(the pre-launch password is on\)/);
+		const asked = await ask(server.port, '/about/');
+		assert.equal(asked.status, 401);
+		assert.equal(cache(asked), 'no-store');
+		for (const path of ['/about/', '/contact', '/sitemap.xml']) {
+			const passed = await ask(server.port, path, { auth: 'site:open-sesame' });
+			assert.equal(passed.status, 200, path);
+			assert.equal(cache(passed), 'private, no-cache', path);
+		}
+		assert.equal(cache(await ask(server.port, '/about/', { auth: 'site:open-sesame', headers: { 'If-None-Match': 'W/"stub-1"' } })), 'private, no-cache');
+		assert.equal(cache(await ask(server.port, '/files/a.pdf', { auth: 'site:open-sesame' })), 'private, max-age=86400', "the files route's own private rule stays");
+		assert.equal(cache(await ask(server.port, '/_astro/app.css')), 'public, max-age=31536000, immutable', 'asked for without the password, as ever');
+		server.stop();
+	});
+
+	test('an unlisted site is kept, with its noindex; a private one never', async () => {
+		const unlisted = await startServer(builtSite({ visibility: 'unlisted' }), RAILWAY);
+		const page = await ask(unlisted.port, '/about/', { host: 'site.test' });
+		assert.equal(cache(page), PAGE);
+		assert.equal(page.headers['x-robots-tag'], 'noindex');
+		unlisted.stop();
+		const closed = await startServer(builtSite({ visibility: 'private' }), RAILWAY);
+		assert.match(closed.log(), /page caching: off \(the site is private\)/);
+		for (const path of ['/', '/about/', '/_astro/app.css', '/health']) assert.doesNotMatch(String(cache(await ask(closed.port, path))), /s-maxage/, path);
+		closed.stop();
+	});
+
+	test('CARACMS_PAGE_CACHE: off, a number of seconds, and the default off Railway', async () => {
+		const off = await startServer(builtSite(), { ...RAILWAY, CARACMS_PAGE_CACHE: ' OFF ' });
+		assert.match(off.log(), /page caching: off \(CARACMS_PAGE_CACHE\)/);
+		assert.equal(cache(await ask(off.port, '/about/')), 'public, max-age=0');
+		assert.equal(cache(await ask(off.port, '/own-cache')), 'public, s-maxage=30', "a route's own header passes through");
+		off.stop();
+		const seconds = await startServer(builtSite(), { STUB_STATIC: '1', CARACMS_PAGE_CACHE: ' 600 ' });
+		assert.match(seconds.log(), /page caching: on: a CDN in front may keep a page for 600 seconds \(CARACMS_PAGE_CACHE\)/);
+		assert.equal(cache(await ask(seconds.port, '/about/')), 'public, max-age=0, s-maxage=600');
+		seconds.stop();
+		for (const empty of [undefined, '', '   ']) {
+			const elsewhere = await startServer(builtSite(), { STUB_STATIC: '1', CARACMS_PAGE_CACHE: empty });
+			assert.match(elsewhere.log(), /page caching: off \(on by default only on Railway/);
+			assert.equal(cache(await ask(elsewhere.port, '/about/')), 'public, max-age=0');
+			elsewhere.stop();
+		}
+	});
+
+	test('a CARACMS_PAGE_CACHE that is neither stops the server, naming it', async () => {
+		for (const value of ['banana', '0', '-5', '1.5']) {
+			const { code, log } = await startExpectingExit(builtSite(), { ...RAILWAY, CARACMS_PAGE_CACHE: value });
+			assert.equal(code, 1, value);
+			assert.match(log, /CARACMS_PAGE_CACHE must be "off", a whole number of seconds \(1 or more\) or unset/, value);
+			assert.ok(log.includes(`(got "${value}")`), value);
+		}
+	});
+
+	test('pageCacheSetting: the table', () => {
+		assert.deepEqual(pageCacheSetting({}), { seconds: null, from: 'host' });
+		assert.deepEqual(pageCacheSetting({ RAILWAY_ENVIRONMENT_ID: ' ' }), { seconds: null, from: 'host' });
+		assert.deepEqual(pageCacheSetting({ RAILWAY_ENVIRONMENT_ID: 'x' }), { seconds: 86400, from: 'Railway' });
+		assert.deepEqual(pageCacheSetting({ RAILWAY_ENVIRONMENT_ID: 'x', CARACMS_PAGE_CACHE: 'Off' }), { seconds: null, from: 'CARACMS_PAGE_CACHE' });
+		assert.deepEqual(pageCacheSetting({ CARACMS_PAGE_CACHE: '1' }), { seconds: 1, from: 'CARACMS_PAGE_CACHE' });
+		for (const bad of ['on', 'true', '1e3', '+5', '5s', '99999999999999999999']) assert.ok(pageCacheSetting({ CARACMS_PAGE_CACHE: bad }).problem, bad);
+	});
+
+	test('prerenderedPage: by the file on disk, as the static handler would find it', () => {
+		const root = join(builtSite({ format: 'file' }), 'dist/client');
+		const is = (path: string, pages = {}) => prerenderedPage(root, pathViews(path), pages);
+		for (const path of ['/', '/about', '/about/', '/about/index.html', '/administrator/', '/404.html']) assert.equal(is(path), true, path);
+		for (const path of ['/nope', '/sitemap.xml', '/llms.txt', '/guides/start.md', '/guides/', '/.hidden/', '/.hidden/index.html', '/about/../about/', '/about//', '/%61bout/..%2Fabout/', '/pricing', '/services/advisory']) assert.equal(is(path), false, path);
+		assert.equal(is('/pricing', { format: 'file' }), true);
+		assert.equal(is('/pricing', { format: 'preserve' }), true);
+		assert.equal(is('/pricing.html'), true);
+		// Under a base, the files sit at the folder's root and the address carries the base.
+		assert.equal(is('/docs/about/', { base: '/docs' }), true);
+		assert.equal(is('/docs', { base: '/docs/' }), true);
+		assert.equal(is('/about/', { base: '/docs' }), false);
+		assert.equal(prerenderedPage(undefined, pathViews('/')), false);
+	});
+
+	test('createGate refuses a lifetime that is not whole seconds', () => {
+		for (const bad of [0, -1, 1.5, '60'])
+			assert.throws(() => createGate({ handler: () => {}, clientIpSource: 'socket', pageCache: bad as never }), /pageCache must be a whole number of seconds/);
+	});
+});

@@ -319,6 +319,28 @@ describe('a pass: what the response and the request look like (acceptance 25 and
 		}
 	});
 
+	test('page caching switched on gives a private site nothing to keep: no s-maxage, a passed page still private, no-cache', async () => {
+		const client = mkdtempSync(join(tmpdir(), 'gate-private-pages-'));
+		try {
+			writeFileSync(join(client, 'index.html'), '<p>the page</p>');
+			const r = await rig({ pageCache: 86400, clientDir: client, pages: { format: 'directory', base: '/' } });
+			r.handle.current = (_req, res) => {
+				res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=0', ETag: 'W/"x"' });
+				res.end('<p>the page</p>');
+			};
+			const out = await ask(r.port, '/', { headers: HTML });
+			assert.doesNotMatch(String(out.headers['cache-control']), /s-maxage/, 'signed out');
+			r.answer.current = PASS;
+			for (const path of ['/', '/index.html']) {
+				const res = await ask(r.port, path, { headers: { ...HTML, cookie: 'c=1' } });
+				assert.equal(res.status, 200, path);
+				assert.equal(res.headers['cache-control'], 'private, no-cache', path);
+			}
+		} finally {
+			rmSync(client, { recursive: true, force: true });
+		}
+	});
+
 	test("a renewed cookie is appended to the handler's own cookies", async () => {
 		const r = await rig();
 		r.answer.current = { ...PASS, setCookie: 'caracms_session=NEW; Path=/; HttpOnly' } as Answer;

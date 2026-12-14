@@ -189,6 +189,60 @@ describe('caracms start on the built starter, behind the password', { skip }, ()
 	});
 });
 
+describe('CARACMS_PAGE_CACHE on the built starter: what the adapter really writes for a page', { skip }, () => {
+	const PAGE = 'public, max-age=0, s-maxage=86400';
+	let server: Awaited<ReturnType<typeof serve>>;
+	let port: number;
+
+	before(async () => {
+		port = await freePort();
+		server = await serve([bin, 'start'], cleanEnv({ HOST: '127.0.0.1', PORT: String(port), SITE_URL: 'https://site.test', CARACMS_CLIENT_IP_HEADER: 'socket', RAILWAY_ENVIRONMENT_ID: 'env-1' }), port);
+	});
+	after(() => server?.child.kill());
+
+	test('the banner says page caching is on, one day', () => {
+		assert.match(server.log(), /page caching: on: a CDN in front may keep a page for 1 day/);
+	});
+
+	test('a prerendered page: s-maxage with its ETag, as HEAD, and on the 304', async () => {
+		const page = await ask(port, '/', { host: 'site.test' });
+		assert.equal(page.status, 200);
+		assert.equal(page.headers['cache-control'], PAGE);
+		const etag = String(page.headers.etag ?? '');
+		assert.ok(etag, 'the adapter sends an ETag');
+		const head = await ask(port, '/', { host: 'site.test', method: 'HEAD' });
+		assert.equal(head.status, 200);
+		assert.equal(head.headers['cache-control'], PAGE);
+		assert.equal(head.headers.etag, etag);
+		const unchanged = await ask(port, '/', { host: 'site.test', headers: { 'If-None-Match': etag } });
+		assert.equal(unchanged.status, 304);
+		assert.equal(unchanged.headers['cache-control'], PAGE);
+	});
+
+	test('the prerendered 404 page, built files, the editor, /health and a path not written plainly gain nothing', async () => {
+		const missing = await ask(port, '/no-such-page', { host: 'site.test' });
+		assert.equal(missing.status, 404);
+		assert.doesNotMatch(String(missing.headers['cache-control']), /s-maxage/);
+
+		const asset = readdirSync(join(starter, 'dist/client/_astro')).find((f) => f.endsWith('.css') || f.endsWith('.js'))!;
+		const file = await ask(port, `/_astro/${asset}`, { host: 'site.test' });
+		assert.equal(file.status, 200);
+		assert.equal(file.headers['cache-control'], 'public, max-age=31536000, immutable');
+
+		for (const path of ['/admin', '/health']) {
+			const res = await ask(port, path, { host: 'site.test' });
+			assert.doesNotMatch(String(res.headers['cache-control']), /s-maxage/, path);
+		}
+
+		// The starter leaves trailingSlash at its default, so the adapter sends no trailing-slash
+		// redirect here (that one is on the stub, gate.slow.test.ts). A path that is not written
+		// plainly is not told apart from a page, so it gains nothing either.
+		const doubled = await ask(port, '/about//', { host: 'site.test' });
+		assert.equal(doubled.status, 200);
+		assert.equal(doubled.headers['cache-control'], 'public, max-age=0');
+	});
+});
+
 describe('runs-anywhere check 17 on the built starter: no gate, a forged gate header gets nothing', { skip }, () => {
 	let server: Awaited<ReturnType<typeof serve>>;
 	let port: number;

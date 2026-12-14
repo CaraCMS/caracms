@@ -67,6 +67,30 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### Unreleased
+
+- **Breaks:** a Cloudflare rule that caches pages ("Cache Everything", or a cache rule
+  covering HTML) would now keep them for a day, since pages say `s-maxage=86400` and a
+  Publish never clears Cloudflare's cache. Before upgrading a site behind Cloudflare, check
+  its zone and remove any such rule. Nothing else: no code change.
+- **Shows:** nothing new in the editor. The start-up banner has a `page caching:` line. A
+  built public page answers `Cache-Control: public, max-age=0, s-maxage=86400`; a page
+  fetched with the pre-launch password answers `private, no-cache`.
+- **Adopt:** in a site's `.railway/railway.ts`, give the `site` service its `cdn` line, so a
+  later apply doesn't switch the CDN off: `const SITE_CDN = true;` in the names block (`false`
+  if the service's CDN is off in Railway's dashboard, or it has no public domain yet) and
+  `cdn: { enabled: SITE_CDN, htmlCaching: "auto", purgeOnDeploy: "html" },` beside its
+  `deploy` line, as `caracms init` now writes it. Do not apply for this: a service
+  with the CDN on already has these settings, and the file may have drifted from the
+  dashboard. After the deploy, check a page with GET twice (HEAD isn't cached): the second
+  answer shows `x-cache: HIT`.
+- **Worth knowing:** on Railway, pages are kept at the edge for a day and cleared after
+  every successful deploy; a Publish shows a few seconds after the editor says it's live,
+  as the clear reaches the edge. `CARACMS_PAGE_CACHE=off` turns it off; a whole number of
+  seconds sets the lifetime, on any host; off Railway it's off unless set. After switching
+  a site to private or adding a pre-launch password, check the old pages are gone (GET twice:
+  no `x-cache: HIT`), and run `railway cdn purge html` if not.
+
 ### 0.29.0
 
 - **Breaks:** nothing. The package gains two dependencies (`@modelcontextprotocol/server`,

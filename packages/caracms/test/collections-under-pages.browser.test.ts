@@ -78,8 +78,15 @@ describe('collections under pages: the editor, local mode', { skip: browserSkip 
 		await page.click('[data-pane-level="document"] .cur .ib.boxed');
 		const row = `${DOCS} [data-held="journal"]`;
 		await page.waitForSelector(row);
-		assert.deepEqual([(await page.textContent(`${row} .nm`))!.trim(), (await page.textContent(`${row} .cnt`))!.trim()], ['Journal', '3']);
-		assert.equal((await page.textContent(`${DOCS} [data-held="case-studies"] .cnt`))!.trim(), '6');
+		// A line that says what's inside, with no icon and no name of its own: it can't be read as a page.
+		assert.equal((await page.textContent(`${row} .nm`))!.trim(), '3 journal entries');
+		assert.equal((await page.textContent(`${DOCS} [data-held="case-studies"] .nm`))!.trim(), '6 case studies');
+		assert.equal(await page.locator(`${row} > .i`).count(), 1, 'only its chevron: no document icon');
+		const lined = await page.evaluate(() => {
+			const x = (sel: string) => document.querySelector(`[data-pane-level="documents"] ${sel}`)!.getBoundingClientRect().left;
+			return Math.abs(x('[data-held="journal"] .nm') - x('.drow[data-doc="pages/journal"] .nm')) < 1;
+		});
+		assert.ok(lined, 'its words start where its page\'s name does');
 		const order = await page.$$eval(`${DOCS} [data-collection="pages"] .tnode`, (ns) => ns.map((n) => n.querySelector('[data-held]')?.getAttribute('data-held') ?? n.querySelector('[data-doc]')?.getAttribute('data-doc') ?? ''));
 		assert.equal(order[order.indexOf('pages/journal') + 1], 'journal', `the first row under Journal: ${order.join(', ')}`);
 		assert.equal(await page.locator(`${DOCS} .drow.coll[data-coll="journal"]`).count(), 1, 'still in the sidebar list');

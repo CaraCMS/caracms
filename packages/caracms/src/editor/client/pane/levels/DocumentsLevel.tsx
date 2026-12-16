@@ -7,6 +7,8 @@
  *   chevron on the left, in a column every tree row reserves; a folder with no page
  *   of its own is a group row that only shows or hides its children. Groups open or
  *   closed as the cookie says (Decision 20), and the server renders them so.
+ * - A collection a page holds is a quiet line under that page ("8 case studies"), with no icon
+ *   and no name of its own, so the tree's named rows are all pages.
  * - **"Collections N"**: a row per other collection (name, count, chevron) that
  *   drills into its own level (CollectionLevel.tsx). Nesting is Pages only.
  * - **"Find a document"** searches every document's title and address, collections
@@ -30,12 +32,13 @@ import { inboxFor } from '../../inbox/store.ts';
 import { Icon } from '../../shell/Icons.tsx';
 import { startEmptyPageAdd } from '../../block-list/insert-points.ts';
 import { DocRow, docIcon } from '../../nav/DocRow.tsx';
-import { addressFor } from '../../documents/actions.ts';
+import { addressFor, singular } from '../../documents/actions.ts';
 import { openDialog } from '../../documents/dialogs.tsx';
 import { Bubble } from '../../live/marks.tsx';
 import { searchDocuments } from '../../nav/search.ts';
 import { treeRows, type TreeRow } from '../../nav/tree.ts';
 import { arrangeSite } from '../../arrange/store.ts';
+import { documentsNoun } from '../../../../held.ts';
 import { opensInEditor, type EditorCollection, type ListedDocument } from '../../../types.ts';
 import { CurrentHead, GlobalNotes, RecentStrip, Trail } from '../parts.tsx';
 
@@ -173,16 +176,14 @@ function TreeNode({ row, collection }: { row: TreeRow; collection: EditorCollect
 	const editor = useEditor();
 	const depth = { ['--depth' as string]: row.depth };
 	if (row.kind === 'held') {
-		const held = editor.site.collections.find((c) => c.name === row.collection);
+		// A line under its holder, not a row of its own kind: no icon and no name, since the page
+		// above already carries both. "8 case studies" says what's inside, and can't be read as a page.
+		const words = `${row.count} ${row.count === 1 ? singular({ kind: 'sections', nested: false, label: row.label }) : documentsNoun(row.label)}`;
 		return (
 			<div className="tnode" data-tnode-held={row.collection}>
-				<button type="button" className="drow t coll is-held" style={depth} data-held={row.collection} aria-label={`${row.label}, ${row.count}`} title={`${row.label}, held by this page: its documents are at its address`} onClick={() => editor.openCollection(row.collection)}>
-					<Icon name={docIcon(held)} />
-					<span className="nm">{row.label}</span>
-					<span className="meta">
-						{editor.mode === 'live' ? <Bubble files={row.files} /> : <span data-slot="bubble" hidden />}
-						<span className="cnt">{row.count}</span>
-					</span>
+				<button type="button" className="drow t coll is-held" style={depth} data-held={row.collection} title={`${row.label}, held by this page: its documents are at its address`} onClick={() => editor.openCollection(row.collection)}>
+					<span className="nm">{words}</span>
+					<span className="meta">{editor.mode === 'live' ? <Bubble files={row.files} /> : <span data-slot="bubble" hidden />}</span>
 					<Icon name="chev-r" size="sm" />
 				</button>
 			</div>

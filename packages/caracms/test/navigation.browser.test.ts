@@ -66,11 +66,11 @@ describe('navigation in the browser', { skip: browserSkip }, () => {
 		await toDocuments(page);
 		// Nothing touched: groups closed. (M5b Phase 1 added the fixture's /visit page; collections under pages, the Journal page that holds the posts, and a {row} under each holder.) Arrange pages, Decision 7: with no saved order, what has pages or a held
 		// collection under it first, A–Z, then the rest A–Z.
-		assert.deepEqual(await treeLabels(page), ['Home', 'About', 'Journal', '{Journal}', '[Services]', 'Work', '{Case studies}', 'Contact', 'Visit']);
+		assert.deepEqual(await treeLabels(page), ['Home', 'About', 'Journal', '{3 journal entries}', '[Services]', 'Work', '{6 case studies}', 'Contact', 'Visit']);
 		// The chevron at the row's end shows About's Team; the group row shows Services' pages.
 		await page.click(`${DOCS} .twisty[data-group="pages:about"]`);
 		await page.click(`${DOCS} .drow.is-group[data-group="pages:services"]`);
-		assert.deepEqual(await treeLabels(page), ['Home', 'About', 'Team', 'Journal', '{Journal}', '[Services]', 'Branding', 'Print', 'Websites', 'Work', '{Case studies}', 'Contact', 'Visit']);
+		assert.deepEqual(await treeLabels(page), ['Home', 'About', 'Team', 'Journal', '{3 journal entries}', '[Services]', 'Branding', 'Print', 'Websites', 'Work', '{6 case studies}', 'Contact', 'Visit']);
 		const chevronEnd = await page.$eval(`${DOCS} .twisty[data-group="pages:about"]`, (t) => {
 			const row = t.parentElement!.querySelector('.drow')!;
 			return t.getBoundingClientRect().left >= row.querySelector('.nm')!.getBoundingClientRect().right - 1;
@@ -91,7 +91,7 @@ describe('navigation in the browser', { skip: browserSkip }, () => {
 		await page.waitForSelector('#stage[data-painted="true"]');
 		await toDocuments(page);
 		assert.equal(await page.getAttribute(`${DOCS} [data-group="pages:services"]`, 'aria-expanded'), 'false');
-		assert.deepEqual(await treeLabels(page), ['Home', 'About', 'Team', 'Journal', '{Journal}', '[Services]', 'Work', '{Case studies}', 'Contact', 'Visit']);
+		assert.deepEqual(await treeLabels(page), ['Home', 'About', 'Team', 'Journal', '{3 journal entries}', '[Services]', 'Work', '{6 case studies}', 'Contact', 'Visit']);
 
 		// Open Branding (through Find): Services is open.
 		await page.fill(`${DOCS} input[data-filter="docs"]`, 'branding');

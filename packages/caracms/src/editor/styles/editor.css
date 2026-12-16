@@ -131,6 +131,9 @@ kbd{display:inline-block;min-width:18px;padding:2px 4px;border:1px solid var(--b
 .drow.coll .cnt{font-size:var(--text-xs);color:var(--text-subtle);font-variant-numeric:tabular-nums}
 .drow.coll>.i:last-child{color:var(--icon)}
 .drow.coll:hover>.i:last-child{color:var(--text)}
+/* A collection its page holds: a smaller, quieter line under the page, its words starting where the page's name does. No icon, no line joining it. */
+.drow.t.is-held{min-height:24px;padding-left:calc(var(--space-2) * 2 + 16px + (var(--depth,1) - 1) * var(--tree-indent));font-size:var(--text-sm);color:var(--text-muted)}
+.drow.t.is-held:hover{color:var(--text)}
 .cur .n-chip{font-size:var(--text-sm);font-weight:var(--weight-medium);color:var(--text-subtle);letter-spacing:0}
 .no-hits{padding:var(--space-3) var(--space-1);font-size:var(--text-sm);color:var(--text-muted)}
 .no-hits b{display:block;color:var(--text);font-weight:var(--weight-semibold)}

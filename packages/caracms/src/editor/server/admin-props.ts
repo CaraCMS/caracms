@@ -71,6 +71,8 @@ export function editorSite(site: ResolvedSite, documents: readonly ListedDocumen
 		presets: ACCENT_PRESETS,
 		phoneLinesWidth: site.phoneLinesWidth,
 		visibility: site.visibility,
+		titleFallback: site.titleFallback,
+		titleSeparator: site.titleSeparator,
 		home: homeOf(site, documents),
 		host,
 		storageKey: createHash('sha256').update(site.root).digest('base64url').slice(0, 10),

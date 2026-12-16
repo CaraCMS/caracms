@@ -19,10 +19,11 @@
  *   part of `headOf`: `GoogleTag.astro` writes it (through `googleTagOf`), inside `Head.astro`
  *   and in a site's own code routes alike.
  */
-import { DEFAULT_TITLE_SEPARATOR, type TitleFallback, type Visibility } from './config.ts';
+import type { TitleFallback, Visibility } from './config.ts';
 import { parseSettingsBrand, type PageDocument } from './document.ts';
 import { imageUrl, isResizable, type MediaConfig } from './media.ts';
 import { googleTagKind, parseGoogleTag, parseSeo, SHARE_IMAGE, type Seo, type SeoImage } from './seo.ts';
+import { fallbackDescription, fallbackImage, fallbackTitle, pagedTitle } from './seo-fallback.ts';
 
 export interface HeadInput {
 	document: PageDocument;
@@ -109,18 +110,15 @@ export function headOf(input: HeadInput): Head {
 	const settings = settingsOf(input.settingsText);
 	const own = document.kind === 'shared' ? {} : parseSeo((document as { seo?: Seo }).seo);
 	const home = input.path !== null && cleanPath(input.path) === '/';
-	const docTitle = document.title.trim();
 	// Decision 16: " — page N" straight after the page's own part, before the brand, so ten pages don't share one title.
-	const paged = (text: string) => (input.listPage && input.listPage > 1 && text ? `${text} — page ${input.listPage}` : text);
-	const siteWide = home || input.titleFallback === 'site';
-	const fallback = siteWide ? paged(settings.seo.title || settings.brandName || docTitle) : [paged(docTitle), settings.brandName].filter(Boolean).join(input.titleSeparator ?? DEFAULT_TITLE_SEPARATOR);
-	const title = paged(own.title ?? '') || fallback;
-	const imageValue = own.image ?? settings.seo.image ?? null;
+	const fallback = fallbackTitle({ home, docTitle: document.title, brandName: settings.brandName, defaults: settings.seo, titleFallback: input.titleFallback, titleSeparator: input.titleSeparator, listPage: input.listPage });
+	const title = pagedTitle(own.title ?? '', input.listPage) || fallback;
+	const imageValue = own.image ?? fallbackImage(settings.seo);
 	const image = imageValue ? shareImage(imageValue, input.media) : null;
 	const hidden = (input.visibility ?? 'public') !== 'public';
 	return {
 		title,
-		description: own.description ?? settings.seo.description ?? null,
+		description: own.description ?? fallbackDescription(settings.seo),
 		canonical: hidden ? null : input.siteUrl && input.path !== null ? `${input.siteUrl}${cleanPath(input.path)}` : null,
 		noindex: hidden,
 		image,

@@ -21,6 +21,7 @@ import { FIELD_KINDS, headingPaths, titleCase, type Field, type Fields, type Med
 import { DEFAULT_SHARED_FOLDER, RESERVED_COLLECTIONS, SETTINGS_KEYS, SITE_SETTINGS_FILE } from './reserved.ts';
 import type { ResolvedTextStyle, TextStyle } from './text-styles.ts';
 import type { CodeRoute } from './code-routes.ts';
+import { DEFAULT_TITLE_SEPARATOR, type TitleFallback } from './seo-fallback.ts';
 import { checkForms, type FormConfig, type ResolvedForm } from './forms/rules.ts';
 import { formWordFields } from './forms/word-fields.ts';
 
@@ -323,11 +324,8 @@ export type Services = 'cloud' | 'standalone';
 /** The earlier name of `'standalone'`: a config that still says it reads as `'standalone'`. */
 export const OLD_STANDALONE = 'self-hosted';
 
-/** The config's `titleFallback` values (head.ts). */
-export type TitleFallback = 'page-and-brand' | 'site';
-
-/** The fallback title's separator when the config sets none (head.ts). */
-export const DEFAULT_TITLE_SEPARATOR = ' · ';
+// The config's `titleFallback` values and the default separator live with the rule that reads them (seo-fallback.ts, browser-safe).
+export { DEFAULT_TITLE_SEPARATOR, type TitleFallback } from './seo-fallback.ts';
 
 /** Identity, for types: keeps each block's fields typed. */
 export function defineSite<const C extends SiteConfig>(config: C): C {

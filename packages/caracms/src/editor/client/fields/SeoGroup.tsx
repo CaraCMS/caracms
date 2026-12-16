@@ -20,7 +20,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { media as mediaField } from '../../../fields.ts';
 import { parseMedia } from '../../../media-value.ts';
 import { SETTINGS_PATH } from '../../../reserved.ts';
-import { SEO_DESCRIPTION_SOFT_LIMIT, SEO_TITLE_SOFT_LIMIT } from '../../../seo.ts';
+import { parseSeo, SEO_DESCRIPTION_SOFT_LIMIT, SEO_TITLE_SOFT_LIMIT } from '../../../seo.ts';
+import { fallbackDescription, fallbackTitle } from '../../../seo-fallback.ts';
 import { ENDPOINTS, sameDoc, type AnyOpenedDocument } from '../../types.ts';
 import { useEditor, useStore } from '../context.tsx';
 import type { Editor, View } from '../editor.ts';
@@ -162,8 +163,9 @@ export function SeoGroup() {
 	const seo = session.document.seo ?? {};
 	const str = (v: unknown) => (typeof v === 'string' ? v : '');
 	const isHome = sameDoc(session.ref, editor.site.home);
-	const defaults = settings?.seo ?? {};
-	const fallback = isHome ? str(defaults.title).trim() || brand : `${session.document.title || session.entry.label} · ${brand}`;
+	// What the head renders for a blank (seo-fallback.ts): the same rule, so the placeholder is never a guess.
+	const defaults = parseSeo(settings?.seo);
+	const fallback = fallbackTitle({ home: isHome, docTitle: session.document.title ?? '', brandName: brand, defaults, titleFallback: editor.site.titleFallback, titleSeparator: editor.site.titleSeparator });
 	return (
 		<details className="fgroup seo" open={open} data-seo="" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
 			<summary>
@@ -191,7 +193,7 @@ export function SeoGroup() {
 						value={str(seo.description)}
 						max={SEO_DESCRIPTION_SOFT_LIMIT}
 						multiline
-						placeholder={str(defaults.description)}
+						placeholder={fallbackDescription(defaults) ?? ''}
 						help="Blank uses the site default."
 						overWhy={DESC_WHY}
 						disabled={readOnly}

@@ -67,7 +67,7 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
-### Unreleased
+### 0.30.1
 
 - **Breaks:** nothing. Nothing in content or on a public page changes.
 - **Run:** nothing.

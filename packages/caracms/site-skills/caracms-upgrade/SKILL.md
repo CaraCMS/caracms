@@ -67,6 +67,15 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### Unreleased
+
+- **Breaks:** nothing. Nothing in content or on a public page changes.
+- **Run:** nothing.
+- **Shows:** in the editor's Pages list, a collection a page holds is no longer a row with an
+  icon and the collection's name under its page. It is a smaller line that says what's inside:
+  "15 projects", "3 journal entries". It opens the collection, as the row did. Sites with no
+  held collection look the same.
+
 ### 0.30.0
 
 - **Breaks:** a Cloudflare rule that caches pages ("Cache Everything", or a cache rule

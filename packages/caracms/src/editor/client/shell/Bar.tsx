@@ -13,6 +13,8 @@ import { TRUE_WIDTH, WIDTHS, WIDTH_LABEL, docId } from '../../types.ts';
 import { PublishButton } from '../live/publish.tsx';
 import { AccountButton } from '../live/session.tsx';
 import { BrandMark, useBrand } from './Brand.tsx';
+import { onSeoScreen } from '../seo/store.ts';
+import { SeoBar } from './SeoBar.tsx';
 import { Icon } from './Icons.tsx';
 import { useFrameScale } from './Stage.tsx';
 
@@ -22,7 +24,8 @@ export function Bar() {
 	const docTitle = useStore(editor.doc.state, (s) => s.document.title || s.entry.label);
 	// M6: the inbox names itself (it has no document of its own).
 	const inInbox = useStore(editor.view, (v) => v.level === 'submissions');
-	const title = inInbox ? 'Submissions' : docTitle;
+	const inSeo = useStore(editor.view, onSeoScreen);
+	const title = inInbox ? 'Submissions' : inSeo ? 'SEO' : docTitle;
 	const width = useStore(editor.view, (v) => v.width);
 	const pop = useStore(editor.view, (v) => v.pop);
 	const viewOpening = useStore(editor.view, (v) => v.opening);
@@ -117,6 +120,7 @@ export function Bar() {
 					</span>
 				</div>
 				<div className="bar-e">
+					<SeoBar />
 					<Keep />
 					{editor.mode === 'live' ? (
 						<>

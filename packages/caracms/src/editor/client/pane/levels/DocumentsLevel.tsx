@@ -124,6 +124,7 @@ export function DocumentsLevel() {
 								{sharedCollection ? <CollectionRow collection={sharedCollection} documents={documents.filter((d) => d.collection === sharedCollection.name)} /> : null}
 								<MediaRow />
 								{settings ? <DocRow doc={settings} /> : null}
+								<SeoRow />
 								<SubmissionsRow />
 							</section>
 						</>
@@ -453,6 +454,19 @@ function MediaRow() {
 			<Icon name="media" />
 			<span className="nm">Media</span>
 			<span className="meta">{n === null ? null : <span className="cnt">{n}</span>}</span>
+			<Icon name="chev-r" size="sm" />
+		</button>
+	);
+}
+
+/** The SEO screen, under Site-wide beside Site Settings: every page's search title, description and share image in one table. */
+function SeoRow() {
+	const editor = useEditor();
+	return (
+		<button type="button" className="drow coll seo-row" data-act="open-seo" aria-label="SEO" onClick={() => editor.openSeo()}>
+			<Icon name="search" />
+			<span className="nm">SEO</span>
+			<span className="meta" />
 			<Icon name="chev-r" size="sm" />
 		</button>
 	);

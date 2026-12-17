@@ -32,6 +32,7 @@ import type { MediaPick, MediaView } from '../../editor.ts';
 import { altAskFor, extOf, fmtDur, UploadCard, useDrop } from '../../fields/MediaField.tsx';
 import { when } from '../../live/format.ts';
 import { clipId, clipStill, fileSize, mediaFor, type MediaUpload } from '../../media/store.ts';
+import { seoFor } from '../../seo/store.ts';
 import { Icon } from '../../shell/Icons.tsx';
 import type { LibraryClip, LibraryFile, LibraryImage } from '../../../types.ts';
 import { getAtPath } from '../../../../fields.ts';
@@ -128,18 +129,26 @@ function LibraryLevel({ view }: { view: MediaView }) {
 	const clipList = clips.list ?? [];
 	const fileList = files.list ?? [];
 	const total = imgList.length + clipList.length + fileList.length;
-	const atPick = pick ? getAtPath(editor.doc.block(pick.scope)?.data, pick.path) : null;
+	// The SEO screen's picker: the row's image as it stands there, and the pick goes back to the screen.
+	const seo = pick?.seo ? seoFor(editor) : null;
+	const seoRow = seo && pick?.seo ? seo.row(pick.seo.row) : null;
+	const atPick = seoRow && seo ? seo.values(seoRow).image : pick ? getAtPath(editor.doc.block(pick.scope)?.data, pick.path) : null;
 	const current = pick && !linking ? parseMedia(atPick) : null;
 	const currentFile = linking ? (fileKeyOf(typeof atPick === 'string' ? atPick.trim() : null)?.key ?? null) : null;
 
 	const setTab = (next: MediaView['tab']) => editor.view.update({ media: { ...view, tab: next } });
-	const back = () => editor.goUp();
+	const back = () => (seo ? seo.picked(null) : editor.goUp());
 
 	// The picker's trail is the slot's own, one level deeper (the mockup's pickTrail): a block's slot under its page's
 	// Blocks, a form's under its collection, Site Settings' brand slots under Editor branding.
 	const kind = session.document.kind;
 	const blocks = session.document.blocks.length;
-	const head = pick ? (
+	const head = seo ? (
+		<Trail>
+			<LevelTab name="SEO" kind="Changes" onClick={back} />
+			<CurrentHead back={{ label: 'Back to SEO', onClick: back }} crumb="SEO" title="Choose an image" sub={pick!.label} menu={<UploadButton />} />
+		</Trail>
+	) : pick ? (
 		<Trail>
 			<DocumentsTab />
 			{kind === 'sections' ? (
@@ -171,6 +180,11 @@ function LibraryLevel({ view }: { view: MediaView }) {
 
 	const place = (entry: LibraryImage | LibraryClip) => {
 		if (!pick) return;
+		if (seo) {
+			// Image-only, no alt, as the per-page share image is: the key and its size.
+			if ('key' in entry) seo.picked({ key: entry.key, ...(entry.w ? { w: entry.w } : {}), ...(entry.h ? { h: entry.h } : {}) });
+			return;
+		}
 		const id = 'key' in entry ? entry.key : clipId(entry);
 		if (pick.multi && added.current.includes(id)) return;
 		if (!media.place(pick, entry)) return;

@@ -24,7 +24,7 @@ import type { DocumentEntry } from '../../content.ts';
 import { own, parseAnyDocument, type AnyDocument } from '../../document.ts';
 import type { Person } from '../../live/messages.ts';
 import { SETTINGS_PATH } from '../../reserved.ts';
-import { isEmptySeo, parseSeo, parseSeoImage, type Seo } from '../../seo.ts';
+import { parseSeo, parseSeoImage, type Seo } from '../../seo.ts';
 import { applyDocumentEdits } from '../../serialize.ts';
 import { readCappedText } from '../../body.ts';
 import type { SeoApplyChange, SeoApplyRequest, SeoApplyResponse, SeoPart, SeoRefusedRow } from '../types.ts';

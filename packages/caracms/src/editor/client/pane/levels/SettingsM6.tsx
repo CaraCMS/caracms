@@ -19,6 +19,7 @@ import { looksLikeEmail } from '../../../../forms/rules.ts';
 import { parseRedirects, redirectTargetProblem, type Redirect } from '../../../../redirects.ts';
 import { sameAddress } from '../../../../slug.ts';
 import { googleTagIn, googleTagKind, SEO_DESCRIPTION_SOFT_LIMIT, SEO_TITLE_SOFT_LIMIT } from '../../../../seo.ts';
+import { DEFAULT_TITLE_SEPARATOR } from '../../../../seo-fallback.ts';
 import { useEditor, useStore } from '../../context.tsx';
 import { useHost, useWarningContext } from '../../fields/host.tsx';
 import { DESC_WHY, ShareImage, SoftText, TITLE_WHY } from '../../fields/SeoGroup.tsx';
@@ -39,7 +40,12 @@ export function SettingsM6({ data }: { data: Record<string, unknown> }) {
 		<>
 			<section className="set-sec" data-sec="seo">
 				<h3>Default SEO</h3>
-				<p className="lead">Defaults for pages that don’t set their own.</p>
+				<p className="lead">
+					Defaults for pages that don’t set their own.{' '}
+					<button type="button" className="linkbtn" data-act="open-seo" onClick={() => editor.openSeo()}>
+						Every page’s SEO in one table <Icon name="chev-r" size="xs" />
+					</button>
+				</p>
 				<SoftText
 					scope={host.scope}
 					name="seo.title"
@@ -47,7 +53,7 @@ export function SettingsM6({ data }: { data: Record<string, unknown> }) {
 					value={str(seo.title)}
 					max={SEO_TITLE_SOFT_LIMIT}
 					placeholder={name}
-					help={`Blank is “${name}”. Other pages show their own title, then “· ${name}”.`}
+					help={editor.site.titleFallback === 'site' ? `Blank is “${name}”. Every page without a search title of its own shows this.` : `Blank is “${name}”. Other pages show their own title, then “${(editor.site.titleSeparator ?? DEFAULT_TITLE_SEPARATOR).trim()} ${name}”.`}
 					overWhy={TITLE_WHY}
 					disabled={host.readOnly}
 					onChange={(v) => host.set('seo.title', v)}

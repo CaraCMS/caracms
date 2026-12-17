@@ -32,7 +32,7 @@
  *   dismissNotice(id) / signOut() / signInAgain()
  */
 import { heldBackSentence } from '../../document-problems.ts';
-import { ARRANGE_ADDRESS, CONNECT_ADDRESS, addressOf, inboxAddress, inboxFromAddress, isArrangeAddress, isConnectAddress, refFromAddress } from '../addresses.ts';
+import { ARRANGE_ADDRESS, CONNECT_ADDRESS, SEO_ADDRESS, addressOf, inboxAddress, inboxFromAddress, isArrangeAddress, isConnectAddress, isSeoAddress, refFromAddress } from '../addresses.ts';
 import { heldBases } from '../../held.ts';
 import { SITE_SETTINGS_FILE } from '../../reserved.ts';
 import {
@@ -73,7 +73,7 @@ import { createLiveSession, tabId, type LiveSession, type LiveState } from './st
 import { createStore, type Store } from './state/store.ts';
 import { zoneName } from '../zone-name.ts';
 
-export type PaneLevel = 'documents' | 'collection' | 'document' | 'block' | 'media' | 'submissions' | 'arrange' | 'connect';
+export type PaneLevel = 'documents' | 'collection' | 'document' | 'block' | 'media' | 'submissions' | 'arrange' | 'seo' | 'connect';
 
 /**
  * M5b: Choose… (or Replace…, or a list's Add image) opened the library as a picker for
@@ -96,7 +96,13 @@ export interface MediaPick {
 	/** A list's Add image: each pick adds a row (at `path`'s index, then the next), and the picker stays open. */
 	multi: boolean;
 	/** The level the picker goes back to. */
-	back: 'block' | 'document';
+	back: 'block' | 'document' | 'seo';
+	/**
+	 * The SEO screen's share image: the pick is handed back to the screen for this row
+	 * (client/seo/store.ts → `picked`), not placed in the open document. `scope` and `path` are
+	 * unused, and the table stays on the stage with the row's cell ringed.
+	 */
+	seo?: { row: string };
 	/**
 	 * M6c G4 (Decision 7): File… in a link field or a button: the library opens on Files
 	 * only, and picking writes the file's address to `path` (the link's `href`, as a string).
@@ -330,6 +336,14 @@ export interface Editor {
 	 * it asks first, then calls `go`); `up()` is Esc there. Null until the screen is first shown.
 	 */
 	arrangeGuard: { ask(go: () => void): boolean; up(): void } | null;
+	/**
+	 * The SEO screen (and the library while it's the screen's picker) in the preview's place,
+	 * its level in the pane, at `/admin/seo`. Its unapplied edits are kept for the tab
+	 * (client/seo/store.ts).
+	 */
+	openSeo(options?: { history?: 'push' | 'replace' | 'none' }): void;
+	/** The SEO screen's say when the tab would leave it with unapplied edits, as `arrangeGuard`; set by client/seo/store.ts. */
+	seoGuard: { ask(go: () => void): boolean; up(): void } | null;
 
 	openDocument(ref: DocRef, options?: { history?: 'push' | 'replace' | 'none' }): Promise<void>;
 	/**
@@ -472,6 +486,8 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 	if (props.inbox) view.update({ level: 'submissions', inbox: { id: props.inbox.id } });
 	// Arrange pages: /admin/arrange opens on the screen, with Home under it.
 	if (props.arrange) view.update({ level: 'arrange' });
+	// The SEO screen: /admin/seo opens on the table, with Home under it.
+	if (props.seo) view.update({ level: 'seo' });
 	// Connect Claude: /admin/connect opens on the page, with Home under it.
 	if (props.connect) view.update({ level: 'connect' });
 
@@ -793,7 +809,7 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 	function setTitle() {
 		if (typeof document === 'undefined') return;
 		const level = view.get().level;
-		const what = level === 'submissions' ? 'Submissions' : level === 'arrange' ? 'Arrange pages' : level === 'connect' ? 'Connect Claude' : doc.get().document.title || doc.get().entry.label;
+		const what = level === 'submissions' ? 'Submissions' : level === 'arrange' ? 'Arrange pages' : level === 'seo' || (level === 'media' && view.get().media?.pick?.seo) ? 'SEO' : level === 'connect' ? 'Connect Claude' : doc.get().document.title || doc.get().entry.label;
 		document.title = `${what} · ${brand.get().name}`;
 	}
 
@@ -856,6 +872,11 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 	 * Open a document: the one shared path of openDocument, openOver and backToPage. `over` is
 	 * the page it's shown over (null: on its own); `then` runs once it's open.
 	 */
+	/** Leaving a batch screen (Arrange pages, SEO) with something unapplied asks first: true when a screen took over, and calls `go` if the person goes on. */
+	function leaving(go: () => void): boolean {
+		return !!editor.arrangeGuard?.ask(go) || !!editor.seoGuard?.ask(go);
+	}
+
 	async function open(ref: DocRef, how: { history: 'push' | 'replace' | 'none'; over: Over | null; then?: (() => void) | null; again?: boolean }): Promise<void> {
 		const { history } = how;
 		const current = doc.get().ref;
@@ -941,9 +962,21 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 		inboxFirst: props.inboxFirst ?? null,
 
 		arrangeGuard: null,
+		seoGuard: null,
 		connectStart: props.connectSetup ?? null,
 
+		openSeo({ history = 'push' } = {}) {
+			if (editor.arrangeGuard?.ask(() => editor.openSeo({ history }))) return;
+			view.update({ level: 'seo', inbox: null, media: null, collection: null, block: null, field: null, picked: false, pop: null });
+			if (history !== 'none' && typeof window !== 'undefined' && location.pathname !== SEO_ADDRESS) {
+				if (history === 'push') window.history.pushState({ caracms: 'seo' }, '', SEO_ADDRESS);
+				else window.history.replaceState({ caracms: 'seo' }, '', SEO_ADDRESS);
+			}
+			setTitle();
+		},
+
 		openArrange({ history = 'push' } = {}) {
+			if (editor.seoGuard?.ask(() => editor.openArrange({ history }))) return;
 			view.update({ level: 'arrange', inbox: null, media: null, collection: null, block: null, field: null, picked: false, pop: null });
 			if (history !== 'none' && typeof window !== 'undefined' && location.pathname !== ARRANGE_ADDRESS) {
 				if (history === 'push') window.history.pushState({ caracms: 'arrange' }, '', ARRANGE_ADDRESS);
@@ -954,7 +987,7 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 
 		openConnect({ history = 'push' } = {}) {
 			// Leaving the arrange screen with something arranged asks first.
-			if (editor.arrangeGuard?.ask(() => editor.openConnect({ history }))) return;
+			if (leaving(() => editor.openConnect({ history }))) return;
 			view.update({ level: 'connect', inbox: null, media: null, collection: null, block: null, field: null, picked: false, pop: null });
 			if (history !== 'none' && typeof window !== 'undefined' && location.pathname !== CONNECT_ADDRESS) {
 				if (history === 'push') window.history.pushState({ caracms: 'connect' }, '', CONNECT_ADDRESS);
@@ -965,7 +998,7 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 
 		openInbox(id = null, { history } = {}) {
 			// Leaving the arrange screen with something arranged asks first (Decision 15).
-			if (editor.arrangeGuard?.ask(() => editor.openInbox(id, { history }))) return;
+			if (leaving(() => editor.openInbox(id, { history }))) return;
 			const before = view.get();
 			const within = before.level === 'submissions';
 			view.update({ level: 'submissions', inbox: { id }, block: null, field: null, picked: false, pop: null, media: null });
@@ -984,12 +1017,14 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 			const before = view.get();
 			const media: MediaView = { pick, item, tab: tab ?? (pick?.link ? 'files' : pick?.only === 'image' ? 'images' : (before.media?.tab ?? 'images')) };
 			// A picker keeps the block and the slot picked, so the page rings it (editor-marks.ts).
-			if (pick) view.update({ level: 'media', media, block: pick.scope, field: pick.multi ? listOf(pick.path) : pick.path, picked: false, pop: null });
+			// The SEO screen's picker has no slot in the open document to ring: the table rings its own cell.
+			if (pick?.seo) view.update({ level: 'media', media, block: null, field: null, picked: false, pop: null });
+			else if (pick) view.update({ level: 'media', media, block: pick.scope, field: pick.multi ? listOf(pick.path) : pick.path, picked: false, pop: null });
 			else view.update({ level: 'media', media, field: null, picked: false, pop: null });
 		},
 
 		async openDocument(ref, { history = 'push' } = {}) {
-			if (editor.arrangeGuard?.ask(() => void editor.openDocument(ref, { history }))) return;
+			if (leaving(() => void editor.openDocument(ref, { history }))) return;
 			// The browser's Back to the page under an opened document: its selection comes back (opened any other way, it opens as usual).
 			const now = over.get();
 			if (now && history === 'none' && sameDoc(ref, now.page) && !sameDoc(ref, doc.get().ref)) return editor.backToPage(null, { history });
@@ -999,7 +1034,7 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 		over,
 
 		async openOver(ref, { field = null } = {}) {
-			if (editor.arrangeGuard?.ask(() => void editor.openOver(ref, { field }))) return;
+			if (leaving(() => void editor.openOver(ref, { field }))) return;
 			const now = over.get();
 			const page = now?.page ?? previewStatus.get().showing;
 			const next = now && sameDoc(now.page, page) ? now : { page, ...pageSelection(page) };
@@ -1057,6 +1092,11 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 				editor.arrangeGuard?.up();
 				return true;
 			}
+			// The SEO screen: the review → the table; the table → leave (asking first when there are edits).
+			if (level === 'seo') {
+				editor.seoGuard?.up();
+				return true;
+			}
 			// Connect Claude → the documents, at the open document's address again.
 			if (level === 'connect') {
 				void editor.openDocument(doc.get().ref, { history: 'push' }).then(() => editor.goTo('documents'));
@@ -1072,6 +1112,7 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 			// The library: an item's own level → the library; a picker → where Choose… was pressed; else documents.
 			if (level === 'media') {
 				if (media?.item) view.update({ media: { ...media, item: null } });
+				else if (media?.pick?.seo) view.update({ level: 'seo', media: null, field: null, picked: false });
 				else if (media?.pick) view.update({ level: media.pick.back, media: null, field: media.pick.multi ? listOf(media.pick.path) : media.pick.path, picked: false });
 				else view.update({ level: 'documents', media: null });
 				return true;
@@ -1404,15 +1445,24 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 
 			// Addresses (Decision 19): the address names the open document; back and forward open theirs.
 			// M6: the inbox's own address (`/admin/submissions[/<id>]`) stays as it is.
-			const canonical = view.get().level === 'submissions' ? inboxAddress(view.get().inbox?.id ?? null) : view.get().level === 'arrange' ? ARRANGE_ADDRESS : view.get().level === 'connect' ? CONNECT_ADDRESS : addressOf(doc.get().ref, site.home);
+			const canonical = view.get().level === 'submissions' ? inboxAddress(view.get().inbox?.id ?? null) : view.get().level === 'arrange' ? ARRANGE_ADDRESS : view.get().level === 'seo' ? SEO_ADDRESS : view.get().level === 'connect' ? CONNECT_ADDRESS : addressOf(doc.get().ref, site.home);
 			if (location.pathname !== canonical) history.replaceState({ caracms: id }, '', canonical + location.search);
 			const onPopState = () => {
 				if (isArrangeAddress(location.pathname)) {
 					editor.openArrange({ history: 'none' });
 					return;
 				}
+				if (isSeoAddress(location.pathname)) {
+					if (view.get().level !== 'seo') editor.openSeo({ history: 'none' });
+					return;
+				}
 				if (isConnectAddress(location.pathname) && editor.mode === 'live') {
 					editor.openConnect({ history: 'none' });
+					return;
+				}
+				// Back from the SEO screen with unapplied edits: it stays, and asks first, as the arrange screen does.
+				if (editor.seoGuard?.ask(() => history.back())) {
+					history.pushState({ caracms: 'seo' }, '', SEO_ADDRESS);
 					return;
 				}
 				// Back from the arrange screen with something arranged: it stays, and asks first (Decision 15).

@@ -72,7 +72,7 @@ const html = renderEditor(props);
 const json = JSON.stringify(props).replace(/</g, '\\u003c');
 const { brand } = props.site;
 // M6: the inbox names itself (it has no document of its own).
-const title = `${props.inbox ? 'Submissions' : props.arrange ? 'Arrange pages' : props.connect ? 'Connect Claude' : props.opened.document.title || props.opened.entry.label} · ${brand.name}`;
+const title = `${props.inbox ? 'Submissions' : props.arrange ? 'Arrange pages' : props.seo ? 'SEO' : props.connect ? 'Connect Claude' : props.opened.document.title || props.opened.entry.label} · ${brand.name}`;
 const accent = `--accent:${brand.accent};--accent-ink:${brand.accentInk};--accent-edge:${brand.accentEdge}`;
 ---
 

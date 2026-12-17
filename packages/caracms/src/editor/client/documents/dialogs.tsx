@@ -59,6 +59,8 @@ export type Dialog =
 	| { kind: 'media-delete-refused'; kept: KeptItem }
 	/** Arrange pages (Decision 15): leaving the screen with something arranged; `go` leaves, dropping it. */
 	| { kind: 'arrange-leave'; go: () => void }
+	/** The SEO screen: Cancel (`stay`: the table stays) or leaving it, with unapplied changes; `go` drops them. */
+	| { kind: 'seo-leave'; count: number; stay: boolean; go: () => void }
 	/** Connect Claude: End on one of the person's keys, which can't be undone, so it asks first. */
 	| { kind: 'connector-end'; id: string }
 	/** Discard changes (live mode): a waiting document, by its file, back to what's live. */
@@ -109,6 +111,8 @@ export function DocumentDialogs() {
 			return <EndConnectorKey key={dialog.id} id={dialog.id} />;
 		case 'arrange-leave':
 			return <LeaveArrange go={dialog.go} />;
+		case 'seo-leave':
+			return <LeaveSeo count={dialog.count} go={dialog.go} />;
 		case 'discard':
 			return <DiscardChanges key={dialog.file} file={dialog.file} />;
 	}
@@ -119,7 +123,7 @@ export function DocumentDialogs() {
  * something, warn when it refuses (the thing can't be deleted yet), none otherwise. The tone's
  * class draws the needs-you frame. A new dialog takes a tone by the same test.
  */
-const TONES: Record<string, 'danger' | 'warn'> = { delete: 'danger', 'sub-delete': 'danger', discard: 'danger', 'arrange-leave': 'danger', 'connector-end': 'danger', 'media-delete': 'danger', 'media-delete-refused': 'warn', 'in-use': 'warn', holds: 'warn', 'is-default': 'warn' };
+const TONES: Record<string, 'danger' | 'warn'> = { delete: 'danger', 'sub-delete': 'danger', discard: 'danger', 'arrange-leave': 'danger', 'seo-leave': 'danger', 'connector-end': 'danger', 'media-delete': 'danger', 'media-delete-refused': 'warn', 'in-use': 'warn', holds: 'warn', 'is-default': 'warn' };
 
 /** The dialog frame: the scrim, focus on its first control, Esc closing it alone, focus back where it was. */
 /**
@@ -933,6 +937,25 @@ function EndConnectorKey({ id }: { id: string }) {
 
 /** A shared block that pages still use can't be deleted (Decision 8): where it's used, each a way there. */
 /** Arrange pages (Decision 15; the mockup's #leave): what's arranged isn't saved anywhere, so leaving asks first. */
+function LeaveSeo({ count, go }: { count: number; go: () => void }) {
+	const editor = useEditor();
+	const what = `${count} ${count === 1 ? 'change' : 'changes'}`;
+	return (
+		<Frame label="seo-leave" returnTo={() => document.querySelector<HTMLElement>('[data-seo-bar] [data-act="seo-cancel"]')}>
+			<h2 id="dlg-h">Drop {what}?</h2>
+			<p>They’re only kept in this browser tab: go on and they’re gone. Nothing on the site has changed.</p>
+			<div className="acts">
+				<button type="button" className="btn" data-act="leave-stay" onClick={() => closeDialog(editor)}>
+					Keep editing
+				</button>
+				<button type="button" className="btn ink" data-act="leave-go" onClick={go}>
+					Drop {what}
+				</button>
+			</div>
+		</Frame>
+	);
+}
+
 function LeaveArrange({ go }: { go: () => void }) {
 	const editor = useEditor();
 	return (

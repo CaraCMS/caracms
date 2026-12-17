@@ -35,6 +35,11 @@ export const ARRANGE_ADDRESS = `${ADMIN}/arrange`;
 
 export const isArrangeAddress = (pathname: string): boolean => pathname.replace(/\/+$/, '') === ARRANGE_ADDRESS;
 
+/** The SEO screen's address: the table, with this tab's unapplied edits back on a reload. */
+export const SEO_ADDRESS = `${ADMIN}/seo`;
+
+export const isSeoAddress = (pathname: string): boolean => pathname.replace(/\/+$/, '') === SEO_ADDRESS;
+
 /** Connect Claude's address: the page where a person makes their connector key (live mode). */
 export const CONNECT_ADDRESS = `${ADMIN}/connect`;
 

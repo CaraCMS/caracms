@@ -19,6 +19,8 @@ import { LibraryStage } from '../media/LibraryStage.tsx';
 import { InboxStage } from '../inbox/InboxStage.tsx';
 import { CollectionTable, useTableCollection } from '../collections/CollectionTable.tsx';
 import { ArrangeStage } from '../arrange/ArrangeStage.tsx';
+import { SeoStage } from '../seo/SeoStage.tsx';
+import { onSeoScreen } from '../seo/store.ts';
 import { ConnectStage } from '../connect/ConnectStage.tsx';
 
 export function useFrameScale(width: Width): number | null {
@@ -41,6 +43,8 @@ export function Stage() {
 	const settingsAside = useStore(editor.doc.state, (s) => s.document.kind === 'settings') && !overPage;
 	// Media library Decision 1: the library (managing, not a slot's picker) takes the preview's place, as the table does.
 	const library = useStore(editor.view, (v) => v.level === 'media' && !v.media?.pick);
+	// The SEO screen takes the preview's place, and keeps it while the library is its share image picker.
+	const seo = useStore(editor.view, onSeoScreen);
 	// M6: the inbox has no page either: the last page, dimmed, with a submission's sheet over it.
 	const inbox = useStore(editor.view, (v) => v.level === 'submissions');
 	// Pre-M7 polish: a flat collection's level shows its documents as a table, full width, in place of the preview.
@@ -49,8 +53,8 @@ export function Stage() {
 	const arrange = useStore(editor.view, (v) => v.level === 'arrange');
 	// Connect Claude takes the preview's place the same way.
 	const connect = useStore(editor.view, (v) => v.level === 'connect');
-	const table = !!tableOf && !arrange && !connect && !library;
-	const aside = !table && !arrange && !connect && !library && (settingsAside || inbox);
+	const table = !!tableOf && !arrange && !seo && !connect && !library;
+	const aside = !table && !arrange && !seo && !connect && !library && (settingsAside || inbox);
 	const showing = useStore(editor.previewStatus, (s) => s.showing);
 	const documents = useStore(editor.documents);
 	const back = documents.find((d) => d.collection === showing.collection && d.path === showing.path);
@@ -84,7 +88,7 @@ export function Stage() {
 		return () => clearTimeout(timer);
 	}, [painted]);
 
-	const className = ['stage', !painted && 'unpainted', fading && 'painting', aside && 'is-aside', table && 'is-table', arrange && 'is-arrange', connect && 'is-connect', library && 'is-lib'].filter(Boolean).join(' ');
+	const className = ['stage', !painted && 'unpainted', fading && 'painting', aside && 'is-aside', table && 'is-table', arrange && 'is-arrange', seo && 'is-seo', connect && 'is-connect', library && 'is-lib'].filter(Boolean).join(' ');
 	return (
 		<main ref={stage} className={className} id="stage" aria-label="Preview of the page" data-painted={painted ? 'true' : 'false'}>
 			{/* Before the frames, as the mockup's: over the held page while a document has none of its own (Site Settings). */}
@@ -106,6 +110,7 @@ export function Stage() {
 				{tableOf ? <CollectionTable collection={tableOf} /> : null}
 			</div>
 			{arrange ? <ArrangeStage /> : null}
+			{seo ? <SeoStage /> : null}
 			{connect ? <ConnectStage /> : null}
 			{library ? <LibraryStage /> : null}
 			{WIDTHS.map((w) => {
@@ -120,7 +125,7 @@ export function Stage() {
 						style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : undefined}
 					>
 						<iframe
-							inert={aside || table || arrange || connect || library || undefined}
+							inert={aside || table || arrange || seo || connect || library || undefined}
 							ref={(el) => {
 								iframes.current[w] = el;
 							}}

@@ -231,6 +231,8 @@ export interface AdminProps {
 	 * with nothing arranged. `opened` is then Home, the page under it.
 	 */
 	arrange?: boolean;
+	/** The address opened the SEO screen (`/admin/seo`). `opened` is then Home, the page under it. */
+	seo?: boolean;
 	/** The address opened Connect Claude (`/admin/connect`, live mode). `opened` is then Home, the page under it. */
 	connect?: boolean;
 	/** With `connect`: the person's keys as the server read them for this page load, so the page draws whole. */

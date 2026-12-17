@@ -111,6 +111,11 @@ const AREAS: Area[] = [
 		tests: ['connect-claude.browser.test.ts'],
 	},
 	{
+		area: 'the SEO screen',
+		src: ['editor/client/seo/', 'editor/client/pane/levels/SeoLevel.tsx', 'editor/client/shell/SeoBar.tsx', 'editor/styles/levels/seo.css', 'editor/server/seo-apply.ts', 'editor/routes/seo.ts', 'seo-fallback.ts'],
+		tests: ['seo-screen*.browser.test.ts'],
+	},
+	{
 		area: 'arrange pages and page folders',
 		src: [
 			'editor/client/arrange/',

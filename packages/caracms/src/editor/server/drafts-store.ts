@@ -10,13 +10,14 @@ import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SITE_SETTINGS_FILE, type ResolvedSite } from '../../config.ts';
 import { diskSource, listDocuments, readDocument, type ContentSource } from '../../content.ts';
-import type { AnyOpenedDocument, ArrangeRequest, ArrangeResponse, CollectionOrderRequest, CollectionOrderResponse, CreateRequest, CreateResponse, DeleteRequest, DeleteResponse, ListedDocument, MoveRequest, MoveResponse, OpenedDocument, ReplaceFileRequest, ReplaceFileResponse, SlotDefaultRequest, SlotDefaultResponse } from '../types.ts';
+import type { AnyOpenedDocument, ArrangeRequest, ArrangeResponse, CollectionOrderRequest, CollectionOrderResponse, CreateRequest, CreateResponse, DeleteRequest, DeleteResponse, ListedDocument, MoveRequest, MoveResponse, OpenedDocument, ReplaceFileRequest, ReplaceFileResponse, SeoApplyRequest, SeoApplyResponse, SlotDefaultRequest, SlotDefaultResponse } from '../types.ts';
 import { confineOnDisk, createOnDisk, deleteOnDisk, planCreate, planDelete, target } from './create.ts';
 import { assertSettingsReadable, FOLDER_GONE_MESSAGE, FOLDER_MISSHAPEN_MESSAGE, FOLDER_UNKEPT_MESSAGE, orderEdit, pageFilingEdit, planArrange, UNREADABLE_HAND_ORDER_MESSAGE } from './arrange.ts';
 import { firstEdit, planCollectionOrder, settingsUnreadable, UNKEPT_PLACE_MESSAGE } from './collection-order.ts';
 import { movesChanges, movesOnDisk, moveResponse, movesUnder, planMoves, settingsWithoutRedirectFrom, type ManyMoveRequest } from './move.ts';
 import { replaceChanges, replaceResponse } from './replace.ts';
 import { slotDefaultChanges, slotDefaultResponse } from './slot-default.ts';
+import { seoApplyResponse, seoChanges } from './seo-apply.ts';
 import { applyWrite, fileVersion, writeAtomic, type WriteContext, type WriteRequest, type WriteResponse } from './write.ts';
 
 export type { AnyOpenedDocument, ListedDocument, OpenedDocument };
@@ -113,6 +114,15 @@ export interface DraftsStore {
 	 * them), each an autosave, landing whole or rolled back. Throws WriteRefused.
 	 */
 	slotDefault(request: SlotDefaultRequest, context?: WriteContext): Promise<SlotDefaultResponse>;
+	/**
+	 * The SEO screen's Apply (seo-apply.ts has the rules, the same in both stores): each changed
+	 * document's `seo`, part by part, compared with the value it was typed over first. Local:
+	 * each file written as a Replace… writes it (no locks, no rollback). Live: every lock taken
+	 * first (someone else's refuses it all, naming every held document), the texts read and
+	 * compared under them, each an autosave, landing whole or rolled back, and the locks this
+	 * took let go. Throws WriteRefused.
+	 */
+	applySeo(request: SeoApplyRequest, context?: WriteContext): Promise<SeoApplyResponse>;
 }
 
 type Site = Pick<ResolvedSite, 'root' | 'collections' | 'blocks'>;
@@ -227,6 +237,13 @@ export function localDraftsStore(site: Site): DraftsStore {
 			const changes = await slotDefaultChanges(site, request, await listDocuments(site), (file) => diskSource.readText(join(site.root, file)));
 			for (const c of changes) await writeAtomic((await confineOnDisk(site, c.file)).absolute, c.text);
 			return slotDefaultResponse(request, changes);
+		},
+		async applySeo(request) {
+			const changes = await seoChanges(site, request, await listDocuments(site), (file) => diskSource.readText(join(site.root, file)));
+			// As a local Replace… writes: each confined and atomic, Site Settings last. No rollback.
+			const ordered = [...changes.filter((c) => c.file !== SITE_SETTINGS_FILE), ...changes.filter((c) => c.file === SITE_SETTINGS_FILE)];
+			for (const c of ordered) await writeAtomic((await confineOnDisk(site, c.file)).absolute, c.text);
+			return seoApplyResponse(changes);
 		},
 		async source() {
 			return diskSource;

@@ -11,6 +11,7 @@ import type { Person } from '../live/messages.ts';
 import type { ResolvedFormField } from '../forms/rules.ts';
 import type { CodeRoute } from '../code-routes.ts';
 import type { ListedFolders } from '../page-folders.ts';
+import type { SeoImage } from '../seo.ts';
 import type { SubmissionResponse, SubmissionsListResponse, SubmissionsSetup } from '../forms/inbox.ts';
 
 // M6 Decision 9: the inbox's routes and shapes (forms/inbox.ts), for the client.
@@ -339,6 +340,8 @@ export const ENDPOINTS = {
 	move: '/_caracms/move',
 	// Arrange pages (Contracts): the arrange screen's Apply, both modes.
 	arrange: '/_caracms/arrange',
+	// The SEO screen's Apply, both modes.
+	seo: '/_caracms/seo',
 	// Review gaps (Decisions 2 and 4): a manual collection's hand order, both modes.
 	collectionOrder: '/_caracms/collection-order',
 	// Edit in context, Decision 3: a slot block made its slot's default, both modes.
@@ -815,6 +818,55 @@ export interface MoveResponse {
 	moved: { collection: string; from: string; to: string; title: string; fromUrl: string; toUrl: string }[];
 	/** Every redirect added, one per address that was live (none when none was asked for). */
 	redirects: { from: string; to: string }[];
+}
+
+export type SeoPart = 'title' | 'description' | 'image';
+
+/**
+ * One document's change in the SEO screen's Apply: the parts it sets, each with the value it
+ * was typed over (`from`, trimmed; an image's is its key) and the new one (`to`; blank or
+ * null clears the part, and the page falls back). Site Settings' defaults are the row
+ * `{ collection: 'settings', path: SETTINGS_PATH }`.
+ */
+export interface SeoApplyChange {
+	collection: string;
+	path: string;
+	title?: { from: string; to: string };
+	description?: { from: string; to: string };
+	image?: { from: string | null; to: SeoImage | null };
+}
+
+/** POST /_caracms/seo: every changed document in one request, landing whole or not at all (live mode). */
+export interface SeoApplyRequest {
+	changes: SeoApplyChange[];
+}
+
+export interface SeoApplyResponse {
+	ok: true;
+	/** The documents whose files (or drafts) changed. */
+	applied: { collection: string; path: string }[];
+}
+
+/** A row a refused Apply names: the parts whose values changed elsewhere, or a document that's gone, moved or unreadable. */
+export interface SeoRefusedRow {
+	collection: string;
+	path: string;
+	/** Its address (or "The site defaults"), for the message. */
+	label: string;
+	parts: SeoPart[];
+	gone?: true;
+	unreadable?: true;
+}
+
+/**
+ * What a refused Apply says beside `error`: 409 `changed` with `rows` (values changed
+ * elsewhere: re-read, rebase and review again), or 409 `locked` with `held` (every document
+ * someone else is editing: nothing was applied; the rest can be applied without them).
+ */
+export interface SeoApplyRefusal extends ApiError {
+	code?: 'changed' | 'locked' | string;
+	rows?: SeoRefusedRow[];
+	held?: { collection: string; path: string; label: string; person: Person }[];
 }
 
 /**

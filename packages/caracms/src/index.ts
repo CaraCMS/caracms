@@ -129,6 +129,8 @@ export const EDITOR_ROUTES = [
 	{ pattern: '/_caracms/move', entrypoint: 'editor/routes/move.ts' },
 	// Arrange pages: the arrange screen's Apply, both modes.
 	{ pattern: '/_caracms/arrange', entrypoint: 'editor/routes/arrange.ts' },
+	// The SEO screen's Apply, both modes.
+	{ pattern: '/_caracms/seo', entrypoint: 'editor/routes/seo.ts' },
 	// Review gaps (Decisions 2 and 4): a manual collection's hand order, both modes.
 	{ pattern: '/_caracms/collection-order', entrypoint: 'editor/routes/collection-order.ts' },
 	// Edit in context, Decision 3: a slot block made its slot's default, both modes.

@@ -40,10 +40,11 @@ import { planCreate, planDelete, refused, target } from '../editor/server/create
 import { movesChanges, moveResponse, movesUnder, planMoves, settingsWithoutRedirectFrom, type ManyMoveRequest, type MovePlan } from '../editor/server/move.ts';
 import { isImageKey, replaceChanges, replaceResponse } from '../editor/server/replace.ts';
 import { slotDefaultChanges, slotDefaultResponse } from '../editor/server/slot-default.ts';
+import { isSettingsRow, seoApplyResponse, seoChanges, seoEntry, type SeoHeld, type SeoWritten } from '../editor/server/seo-apply.ts';
 import { parseAnyDocument } from '../document.ts';
 import type { DraftsStore } from '../editor/server/drafts-store.ts';
 import { confinePath, fileVersion, WriteRefused, writeText, type WriteContext, type WriteRequest, type WriteResponse } from '../editor/server/write.ts';
-import type { CreateResponse, DeleteResponse, LastChange, LockRefusal, MoveResponse, ReplaceFileResponse, SlotDefaultResponse } from '../editor/types.ts';
+import type { CreateResponse, DeleteResponse, LastChange, LockRefusal, MoveResponse, ReplaceFileResponse, SeoApplyResponse, SlotDefaultResponse } from '../editor/types.ts';
 import type { Autosave, Autosaves, ChangeRecord, Read } from './autosaves.ts';
 import { titleOf, type LiveGit } from './git.ts';
 import type { LockRecord, Locks } from './locks.ts';
@@ -733,6 +734,58 @@ export function liveDraftsStore(parts: LiveStoreParts): DraftsStore {
 				for (const f of took) await locks.release(f, tab, person);
 				sweep.poke();
 				return slotDefaultResponse(request, changes);
+			}),
+
+		/**
+		 * The SEO screen's Apply. Every document it changes is this tab's before anything is read
+		 * for the compare: your own lock in another tab moves here (as Replace… takes it), and
+		 * someone else's refuses the whole Apply, naming **every** held document (so the screen can
+		 * offer the rest), with every lock this took let go again. The texts are then read with the
+		 * autosaves on top and compared part by part **under the locks** (seo-apply.ts →
+		 * `seoChanges`), so nothing can change between the compare and the write. Each changed text
+		 * is an autosave (stash), Site Settings last; a failure part way puts them all back (undo).
+		 * On success the locks this took are released: the tab holds none it didn't hold before.
+		 */
+		applySeo: (request, context): Promise<SeoApplyResponse> =>
+			guard(async () => {
+				const { person, tab } = who(context);
+				const documents = await listed();
+				// A document that has gone or moved has no file to lock: the compare below names it.
+				const entries = request.changes.map((c) => seoEntry(documents, c)).filter((e) => e !== null);
+				const took: string[] = [];
+				const written: Written[] = [];
+				let changes: SeoWritten[];
+				try {
+					const held: SeoHeld[] = [];
+					for (const entry of entries) {
+						const before = await locks.read(entry.file);
+						let taken = await locks.acquire(entry.file, tab, person);
+						if (!taken.ok && taken.lock.person.email.toLowerCase() === person.email.toLowerCase()) taken = await locks.take(entry.file, tab, person);
+						if (!taken.ok) {
+							held.push({ collection: entry.collection, path: entry.path, label: isSettingsRow(entry) ? 'the site defaults' : (entry.url ?? entry.label), person: taken.lock.person });
+							continue;
+						}
+						if (!(before && before.lock.tab === tab)) took.push(entry.file);
+					}
+					if (held.length) {
+						const who = [...new Set(held.map((h) => displayName(h.person)))];
+						const names = held.length < 3 ? held.map((h) => h.label).join(' and ') : `${held[0]!.label}, ${held[1]!.label} and ${held.length - 2} more`;
+						throw new WriteRefused(409, `${who.join(' and ')} ${who.length === 1 ? 'is' : 'are'} editing ${names}, so nothing was applied.`, { code: 'locked', held });
+					}
+					const source = overlay((await autosaves.all()).map((r) => r.value));
+					changes = await seoChanges(site, request, documents, (file) => source.readText(join(site.root, file)));
+					const t = now();
+					const at = new Date(t).toISOString();
+					const ordered = [...changes.filter((c) => c.file !== SITE_SETTINGS_FILE), ...changes.filter((c) => c.file === SITE_SETTINGS_FILE)];
+					for (const c of ordered) written.push(await stash(c.file, tab, saved(c.file, c.text, c.collection, person, tab, t)));
+					for (const c of ordered) await autosaves.setChanged(c.file, { by: person, version: fileVersion(c.text), at });
+				} catch (error) {
+					await undo(written, took, tab, person);
+					throw error;
+				}
+				for (const f of took) await locks.release(f, tab, person);
+				sweep.poke();
+				return seoApplyResponse(changes);
 			}),
 
 		delete: (request, context): Promise<DeleteResponse> =>

@@ -48,6 +48,7 @@ import { orderLevel, parsePageFolders, type PageFolders } from './page-folders.t
 import { inSiteOrder, isManual, parseCollectionOrder, type CollectionOrder } from './collection-order.ts';
 import { SITE_SETTINGS_FILE } from './reserved.ts';
 import { documentProblems } from './document-problems.ts';
+import { isEmptySeo, parseSeo, type Seo } from './seo.ts';
 import { tagDocument } from './vivid.ts';
 
 // Posts and tags, Decision 14: a route's reader on the disk (read.ts).
@@ -142,6 +143,11 @@ export interface DocumentEntry {
 	 * The editor's listing swaps it for signed URLs (editor/server/cards.ts) on the way out.
 	 */
 	cover?: CardCover;
+	/**
+	 * A document with an address, and Site Settings: its own `seo` as it applies (seo.ts →
+	 * `parseSeo`), for the editor's SEO screen. Absent when nothing is set.
+	 */
+	seo?: Seo;
 }
 
 export interface ReadDocument {
@@ -536,6 +542,12 @@ function inspect(
 		if (document.default) entry.default = true;
 	}
 	if ((document.kind === undefined || document.kind === 'sections' || document.kind === 'fields') && document.frame) entry.frame = document.frame;
+	// The SEO screen lists every page's own search title, description and share image, and Site
+	// Settings' defaults, from this one read: never a request per row.
+	if (base.url !== null || collection.kind === 'settings') {
+		const seo = parseSeo((raw as { seo?: unknown }).seo);
+		if (!isEmptySeo(seo)) entry.seo = seo;
+	}
 	// A field column's values ride on the listing (pre-M7 polish); a section builder's page fields too (posts and tags, Decision 13).
 	if ((document.kind === 'fields' || document.kind === undefined || document.kind === 'sections') && collection.columns) {
 		const data = (document.data ?? {}) as Record<string, unknown>;

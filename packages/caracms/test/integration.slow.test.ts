@@ -71,6 +71,7 @@ describe('the integration', () => {
 		'/_caracms/delete',
 		'/_caracms/move',
 		'/_caracms/arrange',
+		'/_caracms/seo',
 		'/_caracms/collection-order',
 		'/_caracms/slot-default',
 		'/_caracms/media/[...path]',

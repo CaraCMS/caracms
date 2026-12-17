@@ -216,7 +216,7 @@ export function liveDraftsStore(parts: LiveStoreParts): DraftsStore {
 	 * it took is released. Best effort: one step failing (Redis down) doesn't stop the rest,
 	 * and the move's own error is what the caller sees.
 	 */
-	const undo = async (written: Written[], took: string[], tab: string, person: Person) => {
+	const undo = async (written: Written[], took: string[], tab: string, person: Person, release: { letGo?: boolean } = {}) => {
 		for (const w of [...written].reverse()) {
 			try {
 				if (w.prior) await autosaves.replaceIf(w.wrote, w.prior.value);
@@ -227,7 +227,7 @@ export function liveDraftsStore(parts: LiveStoreParts): DraftsStore {
 		}
 		for (const f of took) {
 			try {
-				await locks.release(f, tab, person);
+				await locks.release(f, tab, person, release);
 			} catch {
 				// The lock's own expiry drops it.
 			}
@@ -745,6 +745,8 @@ export function liveDraftsStore(parts: LiveStoreParts): DraftsStore {
 		 * `seoChanges`), so nothing can change between the compare and the write. Each changed text
 		 * is an autosave (stash), Site Settings last; a failure part way puts them all back (undo).
 		 * On success the locks this took are released: the tab holds none it didn't hold before.
+		 * They're let go of (`letGo`), not just released, so the status poll for a document open
+		 * under the screen doesn't take its lock back; one the tab held before is left as it was.
 		 */
 		applySeo: (request, context): Promise<SeoApplyResponse> =>
 			guard(async () => {
@@ -780,10 +782,10 @@ export function liveDraftsStore(parts: LiveStoreParts): DraftsStore {
 					for (const c of ordered) written.push(await stash(c.file, tab, saved(c.file, c.text, c.collection, person, tab, t)));
 					for (const c of ordered) await autosaves.setChanged(c.file, { by: person, version: fileVersion(c.text), at });
 				} catch (error) {
-					await undo(written, took, tab, person);
+					await undo(written, took, tab, person, { letGo: true });
 					throw error;
 				}
-				for (const f of took) await locks.release(f, tab, person);
+				for (const f of took) await locks.release(f, tab, person, { letGo: true });
 				sweep.poke();
 				return seoApplyResponse(changes);
 			}),

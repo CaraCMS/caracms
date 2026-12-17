@@ -149,7 +149,8 @@ export function SeoGroup() {
 	const editor = useEditor();
 	const session = useStore(editor.doc.state);
 	const readOnly = useStore(editor.access, (a) => a.readOnly);
-	const brand = useStore(editor.brand, (b) => b.name);
+	// The brand's name as Site Settings has it ('' for none), as the head reads it: not the chrome's "Site".
+	const brand = useStore(editor.brand, (b) => b.ownName);
 	const settings = useSiteSettings();
 	const [open, setOpen] = useState(false);
 	const collection = editor.site.collections.find((c) => c.name === session.ref.collection);

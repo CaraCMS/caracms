@@ -3,10 +3,12 @@
 // and Site Settings' other keys stay; live mode lands whole under this tab's locks, refuses
 // naming every held page, and lets go of the locks it took.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { listDocuments } from '../src/content.ts';
+import { resolveSite, type SiteConfig } from '../src/config.ts';
+import { filesSource, listDocuments } from '../src/content.ts';
 import { localDraftsStore } from '../src/editor/server/drafts-store.ts';
-import { handleSeoApply } from '../src/editor/server/seo-apply.ts';
+import { handleSeoApply, seoChanges } from '../src/editor/server/seo-apply.ts';
 import { MemoryBackend } from '../src/live/backend.ts';
 import { createLiveEditor, type LiveEditor } from '../src/live/editor.ts';
 import { Tracker } from '../src/live/github.ts';
@@ -17,6 +19,7 @@ import { createLiveRuntime, siteFiles } from '../src/live/runtime.ts';
 import { DEFAULT_TIMINGS } from '../src/live/timings.ts';
 import { SETTINGS_PATH } from '../src/reserved.ts';
 import { makeCreateSite, type CreateSite } from './helpers/create-site.ts';
+import { siteRoot, variant } from './helpers/site.ts';
 
 const aoife: Person = { email: 'aoife@example.com', name: 'Aoife' };
 const ciaran: Person = { email: 'ciaran@example.com', name: 'Ciarán' };
@@ -117,6 +120,13 @@ describe('local: the SEO Apply', () => {
 		assert.deepEqual(JSON.parse(s.read(settingsFile)).seo, { title: 'Our site' });
 	});
 
+	test('a picked image keeps the focal point it was picked with', async () => {
+		const s = await world();
+		const to = { key: 'uploads/ba9876543210/new.jpg', w: 800, h: 600, focal: [0.2, 0.8] };
+		assert.equal((await apply(s, [{ collection: 'pages', path: 'about', image: { from: null, to } }])).status, 200);
+		assert.deepEqual(JSON.parse(s.read('content/pages/about.json')).seo.image, to);
+	});
+
 	test('a shared block, a bad body and a line break are refused', async () => {
 		const s = await world();
 		assert.equal((await apply(s, [{ collection: 'shared', path: 'footer', title: { from: '', to: 'X' } }])).status, 409);
@@ -126,15 +136,36 @@ describe('local: the SEO Apply', () => {
 	});
 });
 
+test('a collection a page holds lists its own seo (its address comes later, from its holder), so an Apply compares with what was shown', async () => {
+	const collections = {
+		pages: { kind: 'sections', folder: 'content/pages', urlBase: '/', nested: true },
+		journal: { kind: 'sections', folder: 'content/journal', heldBy: 'pages' },
+	};
+	const held = resolveSite(variant({ collections } as unknown as Partial<SiteConfig>), siteRoot);
+	const page = (title: string, extra: Record<string, unknown> = {}) => JSON.stringify({ title, ...extra, blocks: [] }, null, 2) + '\n';
+	const files = new Map([
+		['content/pages/index.json', page('Home')],
+		['content/pages/journal.json', page('Journal', { holds: 'journal' })],
+		['content/journal/first-post.json', page('First post', { seo: { title: 'Its own title' } })],
+	]);
+	const source = filesSource(siteRoot, () => files);
+	const all = await listDocuments(held, undefined, source);
+	const post = all.find((e) => e.collection === 'journal')!;
+	assert.equal(post.url, '/journal/first-post');
+	assert.deepEqual(post.seo, { title: 'Its own title' });
+	const changes = await seoChanges(held, { changes: [{ collection: 'journal', path: 'first-post', title: { from: post.seo!.title!, to: 'New' } }] }, all, (f) => source.readText(join(held.root, f)));
+	assert.deepEqual(JSON.parse(changes[0]!.text).seo, { title: 'New' });
+});
+
 describe('live: the SEO Apply', () => {
-	async function live(): Promise<{ ed: LiveEditor; s: CreateSite }> {
+	async function live(): Promise<{ ed: LiveEditor; s: CreateSite; clock: { t: number } }> {
 		const s = await world();
 		const clock = { t: Date.parse('2026-12-16T10:00:00Z') };
 		const backend = new MemoryBackend(new Tracker(() => clock.t), { now: () => clock.t });
 		const redis = memoryRedis({ now: () => clock.t });
 		backend.seed(await siteFiles(s.site));
 		const rt = await createLiveRuntime({ site: s.site, settings, backend, redis, now: () => clock.t, log: () => {}, runningCommit: () => null });
-		return { ed: await createLiveEditor(rt, { log: () => {}, sleep: async () => {}, schedule: () => () => {} }), s };
+		return { ed: await createLiveEditor(rt, { log: () => {}, sleep: async () => {}, schedule: () => () => {} }), s, clock };
 	}
 	const apply = (ed: LiveEditor, person: Person, tab: string, changes: unknown[]) => call(handleSeoApply(request(tab, { changes }), ed.store, { person }));
 	async function type(ed: LiveEditor, person: Person, tab: string, collection: string, path: string, edit: (d: Record<string, any>) => void) {
@@ -160,6 +191,33 @@ describe('live: the SEO Apply', () => {
 		assert.equal(((await ed.store.read('pages', 'about')).document as { seo?: { title?: string } }).seo?.title, 'About us');
 		assert.match((await ed.store.read('settings', SETTINGS_PATH)).text, /"description": "A site\."/);
 		assert.deepEqual(await locksOf(ed, aoife, TAB_A), []);
+	});
+
+	test('a page open under the screen: the status poll naming it doesn\'t take back the lock Apply let go of', async () => {
+		const { ed, clock } = await live();
+		const { file } = (await ed.store.read('pages', 'about')).entry;
+		const poll = () => ed.status(new Request(`${ORIGIN}/_caracms/status?file=${encodeURIComponent(file)}&input=0`, { headers: { 'x-caracms-tab': TAB_A } }), aoife);
+		assert.equal((await apply(ed, aoife, TAB_A, [{ collection: 'pages', path: 'about', title: { from: '', to: 'About us' } }])).status, 200);
+		for (let i = 0; i < 20; i++) {
+			clock.t += 5_000;
+			await poll();
+			await ed.sweep.tick();
+		}
+		assert.equal(await ed.locks.read(file), null, 'the lock dropped once the sweep committed the change');
+		await type(ed, ciaran, TAB_C, 'pages', 'about', (d) => (d.title = 'About (Ciarán)'));
+	});
+
+	test('a lock this tab held before Apply, from typing in the page, stays held', async () => {
+		const { ed, clock } = await live();
+		await type(ed, aoife, TAB_A, 'pages', 'about', (d) => (d.title = 'About (typed)'));
+		const { file } = (await ed.store.read('pages', 'about')).entry;
+		assert.equal((await apply(ed, aoife, TAB_A, [{ collection: 'pages', path: 'about', title: { from: '', to: 'About us' } }])).status, 200);
+		clock.t += 5_000;
+		await ed.status(new Request(`${ORIGIN}/_caracms/status?file=${encodeURIComponent(file)}&input=0`, { headers: { 'x-caracms-tab': TAB_A } }), aoife);
+		const lock = (await ed.locks.read(file))!.lock;
+		assert.equal(lock.tab, TAB_A);
+		assert.equal(lock.releasing, null);
+		assert.deepEqual(await locksOf(ed, aoife, TAB_A), [file]);
 	});
 
 	test('someone else editing a page refuses it all, naming every held page; the rest applies without them', async () => {

@@ -21,7 +21,7 @@ const status: StatusResponse = {
 	githubAccess: null,
 	notices: [],
 	publish: waitingView,
-	brand: { name: 'CaraCMS', accent: '#1f3a2e', accentInk: '#ffffff', accentEdge: '#1f3a2e' },
+	brand: { name: 'CaraCMS', ownName: 'CaraCMS', accent: '#1f3a2e', accentInk: '#ffffff', accentEdge: '#1f3a2e' },
 	pageOrderStamp: '',
 };
 

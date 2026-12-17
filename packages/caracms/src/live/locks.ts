@@ -51,7 +51,17 @@ export interface LockRecord {
 	releasing: number | null;
 	/** The document was deleted (M5a): the tab's own polls don't clear `releasing`, so the lock drops once the removal is committed. */
 	deleted?: true;
+	/**
+	 * The tab let go of a lock it took only for one change of its own (the SEO screen's Apply),
+	 * not one the person was typing under: as with `deleted`, the tab's own polls don't clear
+	 * `releasing`, so a poll naming that document (open under the screen) doesn't keep it. A
+	 * write from the tab is typing, and brings the lock back.
+	 */
+	letGo?: true;
 }
+
+/** A releasing lock the tab's own polls leave releasing: one it deleted, or one it let go of. */
+const stays = (lock: LockRecord) => lock.deleted === true || lock.letGo === true;
 
 export interface ReadLock {
 	raw: string;
@@ -178,8 +188,9 @@ export class Locks {
 			const now = this.now();
 			if (cur && Locks.mine(cur.lock, tab, person)) {
 				// A tab that deleted the document and now writes to it again (a re-create) is back: no longer releasing.
-				const { deleted: _deleted, ...kept } = cur.lock;
-				const next: LockRecord = { ...kept, person, beat: now, ...(cur.lock.deleted ? { releasing: null } : {}) };
+				// So is one that let go of it after an Apply and now types in it.
+				const { deleted: _deleted, letGo: _letGo, ...kept } = cur.lock;
+				const next: LockRecord = { ...kept, person, beat: now, ...(stays(cur.lock) ? { releasing: null } : {}) };
 				if (await this.put(file, cur.raw, next)) return { ok: true, lock: next };
 				continue;
 			}
@@ -203,7 +214,8 @@ export class Locks {
 			const cur = attempt === 0 && known !== undefined ? known : await this.read(file);
 			if (!cur || !Locks.mine(cur.lock, tab, person)) return cur;
 			// A poll in flight when the tab deleted the document must not un-release its lock (M5a).
-			const next = { ...cur.lock, beat: this.now(), releasing: cur.lock.deleted ? cur.lock.releasing : null };
+			// Nor one an Apply let go of (the document open under the SEO screen).
+			const next = { ...cur.lock, beat: this.now(), releasing: stays(cur.lock) ? cur.lock.releasing : null };
 			const raw = JSON.stringify(next);
 			if (await this.swap(file, cur.raw, raw)) return { raw, lock: next };
 		}
@@ -219,7 +231,7 @@ export class Locks {
 	 */
 	needsBeat(cached: ReadLock | null, tab: string, person: Person): boolean {
 		if (!cached || !Locks.mine(cached.lock, tab, person)) return false;
-		if (cached.lock.releasing !== null && !cached.lock.deleted) return true;
+		if (cached.lock.releasing !== null && !stays(cached.lock)) return true;
 		return this.now() - cached.lock.beat >= this.timings.beatEveryMs;
 	}
 
@@ -252,13 +264,19 @@ export class Locks {
 	/**
 	 * The tab is closing: mark its lock releasing. Another tab's lock is left alone.
 	 * `deleted`: the tab deleted the document, so its later polls leave the lock releasing (`beat`).
+	 * `letGo`: the same for a lock the tab took only for one change (the SEO screen's Apply).
 	 */
-	async release(file: string, tab: string, person: Person, options: { deleted?: boolean } = {}): Promise<ReadLock | null> {
+	async release(file: string, tab: string, person: Person, options: { deleted?: boolean; letGo?: boolean } = {}): Promise<ReadLock | null> {
 		for (let attempt = 0; attempt < 3; attempt++) {
 			const cur = await this.read(file);
 			if (!cur || !Locks.mine(cur.lock, tab, person)) return cur;
-			if (cur.lock.releasing !== null && (!options.deleted || cur.lock.deleted)) return cur;
-			const next: LockRecord = { ...cur.lock, releasing: cur.lock.releasing ?? this.now(), ...(options.deleted ? { deleted: true as const } : {}) };
+			if (cur.lock.releasing !== null && (!options.deleted || cur.lock.deleted) && (!options.letGo || cur.lock.letGo)) return cur;
+			const next: LockRecord = {
+				...cur.lock,
+				releasing: cur.lock.releasing ?? this.now(),
+				...(options.deleted ? { deleted: true as const } : {}),
+				...(options.letGo ? { letGo: true as const } : {}),
+			};
 			const raw = JSON.stringify(next);
 			if (await this.put(file, cur.raw, next)) return { raw, lock: next };
 		}

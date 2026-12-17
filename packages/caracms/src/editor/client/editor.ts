@@ -1390,7 +1390,7 @@ export function createEditor(props: AdminProps, options: { client: boolean }): E
 					liveState.subscribe((next) => {
 						const b = next.status?.brand;
 						const now = brand.get();
-						if (b && (b.name !== now.name || b.accent !== now.accent || b.logo !== now.logo || b.icon !== now.icon || b.tabIcon !== now.tabIcon)) brand.set(b);
+						if (b && (b.name !== now.name || b.ownName !== now.ownName || b.accent !== now.accent || b.logo !== now.logo || b.icon !== now.icon || b.tabIcon !== now.tabIcon)) brand.set(b);
 					}),
 				);
 			}

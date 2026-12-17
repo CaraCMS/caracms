@@ -224,6 +224,8 @@ export interface BrandConfig {
 export interface Brand extends BrandConfig {
 	/** Site Settings' `brand.name`; "Site" when it has none. */
 	name: string;
+	/** Site Settings' `brand.name` as written, '' when it has none: what a page's fallback title uses (the head reads it raw, so the editor's greyed fallbacks must too). */
+	ownName: string;
 	/** Site Settings' `brand.accent` (`#rgb` or `#rrggbb`); the editor's neutral accent when it has none. */
 	accent: string;
 }

@@ -103,7 +103,7 @@ export function brandFrom(settingsText: string | null, site: Pick<ResolvedSite, 
 		raw = null;
 	}
 	const { name, accent, logo, icon } = parseSettingsBrand(raw);
-	const brand: Brand = { ...site.brand, name: name || DEFAULT_BRAND_NAME, accent: HEX.test(accent) ? accent : DEFAULT_ACCENT };
+	const brand: Brand = { ...site.brand, name: name || DEFAULT_BRAND_NAME, ownName: name, accent: HEX.test(accent) ? accent : DEFAULT_ACCENT };
 	const logoUrl = logo ? brandImageUrl(logo.key, LOGO_CSS_HEIGHT, media) : null;
 	const iconUrl = icon ? brandImageUrl(icon.key, ICON_CSS_HEIGHT, media) : null;
 	if (logoUrl) brand.logo = logoUrl;

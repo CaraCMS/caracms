@@ -624,7 +624,7 @@ describe('Decision 10: the brand applies from the committed file; local mode rea
 		const neutral = none.accent;
 		mkdirSync(join(root, 'content'), { recursive: true });
 		writeFileSync(join(root, SITE_SETTINGS_FILE), '{ "title": "Site Settings", "brand": { "name": "CaraCMS", "accent": "#1f3a2e" } }\n');
-		assert.deepEqual(await currentBrand(site), { name: 'CaraCMS', accent: '#1f3a2e' });
+		assert.deepEqual(await currentBrand(site), { name: 'CaraCMS', ownName: 'CaraCMS', accent: '#1f3a2e' });
 		writeFileSync(join(root, SITE_SETTINGS_FILE), '{ "title": "Site Settings", "brand": { "name": "CaraCMS", "accent": "#336699" } }\n');
 		assert.equal((await currentBrand(site)).accent, '#336699');
 		assert.equal((await currentBrand(site)).name, 'CaraCMS');

@@ -26,6 +26,7 @@ import { SEO_DESCRIPTION_SOFT_LIMIT, SEO_TITLE_SOFT_LIMIT, type Seo, type SeoIma
 import { fallbackDescription, fallbackImage, fallbackTitle } from '../../../seo-fallback.ts';
 import type { Editor } from '../editor.ts';
 import { closeDialog, openDialog } from '../documents/dialogs.tsx';
+import { oneLine } from './text.ts';
 import { createStore, type Store } from '../state/store.ts';
 import { docId, ENDPOINTS, TAB_HEADER, type DocRef, type ListedDocument, type Person, type SeoApplyChange, type SeoApplyRefusal, type SeoApplyRequest, type SeoPart } from '../../types.ts';
 
@@ -242,9 +243,13 @@ export function seoFor(editor: Editor): SeoScreen {
 		return out;
 	};
 	const fallback = (r: SeoRow) => {
-		const brandName = editor.brand.get().name;
-		// The defaults row's own blanks: Home's title falls back to the brand's name, and there's nothing behind the rest.
-		if (r.defaults) return { title: brandName, description: '', image: null };
+		// The brand's name as Site Settings has it ('' for none), as the head reads it: not the chrome's "Site".
+		const brandName = editor.brand.get().ownName;
+		// The defaults row's own blanks: Home's title falls back to the brand's name (then Home's own title), and there's nothing behind the rest.
+		if (r.defaults) {
+			const home = rows().find((h) => h.home);
+			return { title: fallbackTitle({ home: true, docTitle: home?.docTitle ?? '', brandName, defaults: {} }), description: '', image: null };
+		}
 		const defaults = defaultsNow();
 		return {
 			title: fallbackTitle({ home: r.home, docTitle: r.docTitle, brandName, defaults, titleFallback: editor.site.titleFallback, titleSeparator: editor.site.titleSeparator }),
@@ -263,6 +268,9 @@ export function seoFor(editor: Editor): SeoScreen {
 	const filterCount = (filter: SeoFilter) => rows().filter((r) => !r.defaults && TESTS[filter](r)).length;
 	const visible = () => {
 		const s = state.get();
+		// The review shows every row (the unchanged ones dimmed), whatever was filtered: the filter
+		// stays in the state, untouched, and comes back with Back.
+		if (s.mode !== 'table') return rows();
 		const q = s.q.trim().toLowerCase();
 		const snap = s.snap ? new Set(s.snap) : null;
 		return rows().filter((r) => {
@@ -360,11 +368,11 @@ export function seoFor(editor: Editor): SeoScreen {
 		setText(id, part, value) {
 			const r = row(id);
 			if (!r || r.warning || state.get().mode !== 'table') return;
-			// One line of plain text, as the per-page group keeps a description.
-			const to = value.replace(/[\r\n]+/g, ' ');
+			const to = oneLine(value);
 			const e = { ...(state.get().edits[id] ?? {}) };
 			const from = e[part]?.from ?? r.orig[part];
-			// "Changed" compares trimmed values, as the file stores them: a trailing space isn't a change.
+			// "Changed" compares trimmed values, as the file stores them: a trailing space isn't a
+			// change, so no edit is kept for it (the cell's input still shows it: text.ts → shownText).
 			if (to.trim() === from) delete e[part];
 			else e[part] = { from, to };
 			setEdit(id, e);

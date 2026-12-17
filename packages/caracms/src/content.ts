@@ -543,8 +543,9 @@ function inspect(
 	}
 	if ((document.kind === undefined || document.kind === 'sections' || document.kind === 'fields') && document.frame) entry.frame = document.frame;
 	// The SEO screen lists every page's own search title, description and share image, and Site
-	// Settings' defaults, from this one read: never a request per row.
-	if (base.url !== null || collection.kind === 'settings') {
+	// Settings' defaults, from this one read: never a request per row. A collection a page holds
+	// has no address yet here (it comes from its holder's listing, later), but it will.
+	if (base.url !== null || collection.heldBy !== undefined || collection.kind === 'settings') {
 		const seo = parseSeo((raw as { seo?: unknown }).seo);
 		if (!isEmptySeo(seo)) entry.seo = seo;
 	}

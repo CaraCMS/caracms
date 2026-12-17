@@ -9,7 +9,7 @@
  * address, the count on the bar's Review button, the pane's list. Never a stripe down a row's
  * side. A blank shows, greyed, what the page's head renders for it (seo-fallback.ts).
  */
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { SETTINGS_PATH } from '../../../reserved.ts';
 import type { SeoImage } from '../../../seo.ts';
 import type { Person, SeoPart } from '../../types.ts';
@@ -20,6 +20,7 @@ import { thumbnailSrc } from '../media/store.ts';
 import { Icon } from '../shell/Icons.tsx';
 import { displayName } from '../../../live/messages.ts';
 import { PART_NAME, SEO_LIMIT, seoFor, type SeoEdit, type SeoFilter, type SeoRow, type SeoScreen, type SeoValues } from './store.ts';
+import { oneLine, shownText } from './text.ts';
 
 const FILTERS: { id: SeoFilter; label: string; warn?: boolean }[] = [
 	{ id: 'all', label: 'All' },
@@ -46,16 +47,23 @@ export function SeoStage() {
 	// The rows follow the listing, the brand's name (a fallback's part) and, in live mode, who is editing what.
 	useStore(editor.documents);
 	useStore(editor.marks);
-	const brand = useStore(editor.brand, (b) => b.name);
+	const brand = useStore(editor.brand, (b) => b.ownName);
 	const review = s.mode !== 'table';
 	const groups = seo.groups();
-	const shown = useMemo(() => new Set(seo.visible().map((r) => r.id)), [seo, s.snap, s.q, groups]);
+	const shown = useMemo(() => new Set(seo.visible().map((r) => r.id)), [seo, s.snap, s.q, s.mode, groups]);
 	const docs = groups.filter((g) => g.id !== 'defaults');
 	const pages = docs[0]?.rows.length ?? 0;
 	const others = docs.slice(1);
 	const entries = others.reduce((n, g) => n + g.rows.length, 0);
 	const summary = [docs[0] ? plural(pages, 'page', 'pages') : null, others.length ? `${plural(entries, 'entry', 'entries')} in ${plural(others.length, 'collection', 'collections')}` : null].filter(Boolean).join(' · ');
-	const q = s.q.trim();
+	// In review the filters stand aside (every row shows; Back brings them back as they were), so the head shows none set.
+	const q = review ? '' : s.q.trim();
+	const filter: SeoFilter = review ? 'all' : s.filter;
+	// The review starts at the top of the table, wherever the filtered table was scrolled.
+	const scroller = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (review && scroller.current) scroller.current.scrollTop = 0;
+	}, [review]);
 	const settings = () => void editor.openDocument({ collection: 'settings', path: SETTINGS_PATH });
 	const siteWide = editor.site.titleFallback === 'site';
 	// The picker is choosing for this row: its image cell is ringed.
@@ -84,7 +92,7 @@ export function SeoStage() {
 							{FILTERS.map((f) => {
 								const n = seo.filterCount(f.id);
 								return (
-									<button key={f.id} type="button" className={`fchip${f.warn && n ? ' warn' : ''}`} data-filter={f.id} aria-pressed={s.filter === f.id} disabled={review || !!picking} onClick={() => seo.setFilter(f.id)}>
+									<button key={f.id} type="button" className={`fchip${f.warn && n ? ' warn' : ''}`} data-filter={f.id} aria-pressed={filter === f.id} disabled={review || !!picking} onClick={() => seo.setFilter(f.id)}>
 										{f.label} <span className="n">{n}</span>
 									</button>
 								);
@@ -92,8 +100,8 @@ export function SeoStage() {
 						</div>
 						<label className={`find${q ? ' is-set' : ''}`}>
 							<Icon name="search" size="sm" />
-							<input className="input" data-seo-find="" placeholder="Filter by address or title" aria-label="Filter by address or title" value={s.q} disabled={review} onChange={(e) => seo.setQuery(e.currentTarget.value)} />
-							{s.q ? (
+							<input className="input" data-seo-find="" placeholder="Filter by address or title" aria-label="Filter by address or title" value={review ? '' : s.q} disabled={review} onChange={(e) => seo.setQuery(e.currentTarget.value)} />
+							{s.q && !review ? (
 								<button type="button" className="ib sm clr" aria-label="Clear the filter" onClick={() => seo.setQuery('')}>
 									<Icon name="x" size="sm" />
 								</button>
@@ -102,7 +110,7 @@ export function SeoStage() {
 					</div>
 				</div>
 			</div>
-			<div className="seo-scroll" data-seo-scroll="">
+			<div className="seo-scroll" data-seo-scroll="" ref={scroller}>
 				<div className="sgrid">
 					{shown.size === 0 ? (
 						q ? (
@@ -115,8 +123,8 @@ export function SeoStage() {
 							</div>
 						) : (
 							<div className="empty seo-none">
-								<b>{s.filter === 'all' ? 'No page has an address yet.' : NONE[s.filter]}</b>
-								{s.filter !== 'all' ? (
+								<b>{filter === 'all' ? 'No page has an address yet.' : NONE[filter]}</b>
+								{filter !== 'all' ? (
 									<button type="button" className="linkbtn" onClick={() => seo.setFilter('all')}>
 										Show all
 									</button>
@@ -264,6 +272,12 @@ const Row = memo(
 );
 
 function TextCell({ seo, row, part, value, changed, fallback, ro }: { seo: SeoScreen; row: SeoRow; part: 'title' | 'description'; value: string; changed: boolean; fallback: string; ro: boolean }) {
+	// What was last typed here: the input holds it exactly, spaces at the end included (text.ts).
+	const [typed, setTyped] = useState<string | null>(null);
+	const type = (text: string) => {
+		setTyped(oneLine(text));
+		seo.setText(row.id, part, text);
+	};
 	const max = SEO_LIMIT[part];
 	const over = value.length > max;
 	const id = `seo-${safe(row.id)}-${part}`;
@@ -290,7 +304,7 @@ function TextCell({ seo, row, part, value, changed, fallback, ro }: { seo: SeoSc
 		className: 'cin',
 		id,
 		'data-seo-input': part,
-		value,
+		value: shownText(typed, value),
 		placeholder: fallback,
 		spellCheck: false,
 		'aria-label': label,
@@ -300,9 +314,9 @@ function TextCell({ seo, row, part, value, changed, fallback, ro }: { seo: SeoSc
 		<div className={cls} data-part={part}>
 			<span className="sc-lbl">{cap(PART_NAME[part])}</span>
 			{part === 'title' ? (
-				<input {...shared} autoComplete="off" onChange={(e) => seo.setText(row.id, part, e.currentTarget.value)} />
+				<input {...shared} autoComplete="off" onChange={(e) => type(e.currentTarget.value)} />
 			) : (
-				<textarea {...shared} rows={2} onChange={(e) => seo.setText(row.id, part, e.currentTarget.value)} />
+				<textarea {...shared} rows={2} onChange={(e) => type(e.currentTarget.value)} />
 			)}
 			<div className="sc-meta">
 				{value ? (
@@ -344,14 +358,10 @@ function ImageCell({ seo, row, own, changed, fallback, ro, picking }: { seo: Seo
 						{pic ? <span className="ov">{own ? 'Change' : 'Choose'}</span> : null}
 					</button>
 				)}
+				{/* At rest the cell is the thumbnail and its name only: removing an image is in the picker the thumbnail opens. */}
 				<span className={`lb${own ? '' : ' fb'}`} title={own ? nameOf(own) : undefined}>
 					{caption}
 				</span>
-				{own && !ro ? (
-					<button type="button" className="linkbtn subtle srm" data-act="remove-image" onClick={() => seo.setImage(row.id, null)}>
-						{row.defaults ? 'Remove' : 'Remove: use the default'}
-					</button>
-				) : null}
 			</div>
 		</div>
 	);

@@ -935,8 +935,7 @@ function EndConnectorKey({ id }: { id: string }) {
 	);
 }
 
-/** A shared block that pages still use can't be deleted (Decision 8): where it's used, each a way there. */
-/** Arrange pages (Decision 15; the mockup's #leave): what's arranged isn't saved anywhere, so leaving asks first. */
+/** The SEO screen's unapplied changes are kept only in this tab, so dropping them (Cancel, or leaving the screen) asks first. */
 function LeaveSeo({ count, go }: { count: number; go: () => void }) {
 	const editor = useEditor();
 	const what = `${count} ${count === 1 ? 'change' : 'changes'}`;
@@ -956,6 +955,7 @@ function LeaveSeo({ count, go }: { count: number; go: () => void }) {
 	);
 }
 
+/** Arrange pages (Decision 15; the mockup's #leave): what's arranged isn't saved anywhere, so leaving asks first. */
 function LeaveArrange({ go }: { go: () => void }) {
 	const editor = useEditor();
 	return (
@@ -977,6 +977,7 @@ function LeaveArrange({ go }: { go: () => void }) {
 /** Edit in context, Decision 3: a slot block that pages pick shows a few of them and "N more". */
 const IN_USE_FEW = 5;
 
+/** A shared block that pages still use can't be deleted (Decision 8): where it's used, each a way there. */
 function InUse({ docRef, usedOn }: { docRef: DocRef; usedOn?: CreateDeleteRefusal['usedOn'] }) {
 	const editor = useEditor();
 	const documents = useStore(editor.documents);

@@ -311,9 +311,10 @@ describe('the reserved collections through the seams (Decision 8)', () => {
 
 describe('Site Settings\' brand (Decision 10)', () => {
 	test('from the file, else "Site" and the neutral accent; a value that isn\'t a colour reads as the neutral one', () => {
-		assert.deepEqual(brandFrom(SETTINGS, { brand: { logo: '/l.svg' } }), { logo: '/l.svg', name: 'CaraCMS', accent: '#1f3a2e' });
-		assert.deepEqual(brandFrom(null, { brand: {} }), { name: 'Site', accent: DEFAULT_ACCENT });
-		assert.deepEqual(brandFrom('{ "brand": { "name": " ", "accent": "navy" } }', { brand: {} }), { name: 'Site', accent: DEFAULT_ACCENT });
+		assert.deepEqual(brandFrom(SETTINGS, { brand: { logo: '/l.svg' } }), { logo: '/l.svg', name: 'CaraCMS', ownName: 'CaraCMS', accent: '#1f3a2e' });
+		// `ownName` is the name as written ('' for none), what a page's fallback title uses, as the head does.
+		assert.deepEqual(brandFrom(null, { brand: {} }), { name: 'Site', ownName: '', accent: DEFAULT_ACCENT });
+		assert.deepEqual(brandFrom('{ "brand": { "name": " ", "accent": "navy" } }', { brand: {} }), { name: 'Site', ownName: '', accent: DEFAULT_ACCENT });
 		assert.equal(brandFrom('not json', { brand: {} }).name, 'Site');
 	});
 

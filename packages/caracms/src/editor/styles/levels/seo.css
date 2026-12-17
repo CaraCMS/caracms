@@ -169,7 +169,8 @@ button.sthumb:hover .ov,button.sthumb:focus-visible .ov{opacity:1}
 /* An image in a thumbnail */
 .sthumb img{display:block;width:100%;height:100%;object-fit:cover}
 .simg .lb{max-width:var(--seo-img-w);overflow:hidden;text-overflow:ellipsis}
-.simg .srm{font-size:var(--text-2xs);white-space:nowrap}
+/* The picker's way to remove the row's own image, under its header */
+.cur .seo-rm{display:flex;width:fit-content;margin-top:var(--space-1-5);font-size:var(--text-sm)}
 /* The picker is choosing this row's image: a full ring on the cell */
 .sc.is-picking .simg{box-shadow:0 0 0 2px var(--select);background:var(--select-wash)}
 /* A row that can't be read, and a row whose value changed elsewhere: a line under its address */

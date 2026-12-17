@@ -146,7 +146,28 @@ function LibraryLevel({ view }: { view: MediaView }) {
 	const head = seo ? (
 		<Trail>
 			<LevelTab name="SEO" kind="Changes" onClick={back} />
-			<CurrentHead back={{ label: 'Back to SEO', onClick: back }} crumb="SEO" title="Choose an image" sub={pick!.label} menu={<UploadButton />} />
+			<CurrentHead
+				back={{ label: 'Back to SEO', onClick: back }}
+				title="Choose an image"
+				sub={pick!.label}
+				menu={<UploadButton />}
+				extra={
+					// The row's own image is removed here, as the screen's cell offers only the thumbnail: blank then uses the default (or, for the defaults, nothing).
+					seoRow && current ? (
+						<button
+							type="button"
+							className="linkbtn subtle seo-rm"
+							data-act="remove-image"
+							onClick={() => {
+								seo!.setImage(seoRow.id, null);
+								seo!.picked(null);
+							}}
+						>
+							{seoRow.defaults ? 'Remove the default' : 'Remove: use the default'}
+						</button>
+					) : null
+				}
+			/>
 		</Trail>
 	) : pick ? (
 		<Trail>
@@ -181,8 +202,8 @@ function LibraryLevel({ view }: { view: MediaView }) {
 	const place = (entry: LibraryImage | LibraryClip) => {
 		if (!pick) return;
 		if (seo) {
-			// Image-only, no alt, as the per-page share image is: the key and its size.
-			if ('key' in entry) seo.picked({ key: entry.key, ...(entry.w ? { w: entry.w } : {}), ...(entry.h ? { h: entry.h } : {}) });
+			// Image-only, no alt, as the per-page share image is: the key, its size and its focal point (the share crop follows it).
+			if ('key' in entry) seo.picked({ key: entry.key, ...(entry.w ? { w: entry.w } : {}), ...(entry.h ? { h: entry.h } : {}), ...(entry.focal ? { focal: entry.focal } : {}) });
 			return;
 		}
 		const id = 'key' in entry ? entry.key : clipId(entry);

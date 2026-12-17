@@ -67,6 +67,25 @@ Newest first. **Breaks** must be fixed in step 4; **Run** is anything beyond the
 knowing** is a change around the package (the cloud, a skill) that asks nothing of the
 upgrade itself.
 
+### 0.31.0
+
+- **Breaks:** nothing. No content changes until someone uses the new screen, and a public
+  page renders as before.
+- **Run:** nothing.
+- **Shows:** the editor's documents list has a new row, **SEO**, under Site-wide (and Site
+  Settings' Default SEO section links to it). It opens a table of every page and every
+  entry with an address: search title, description and share image, with Site Settings'
+  defaults as the first row. A blank cell shows, greyed, what the page falls back to, by the
+  same rule the page's `<title>` uses. Typed changes are marked and kept in the tab until
+  **Review N changes…** then **Apply** in the bottom bar: Apply writes only each document's
+  `seo` (drafts in live mode, which go live on Publish; the content files in local mode).
+  Rows someone else is editing are read-only. For the walk: open it, type a title, Cancel
+  and drop it, so the content stays as it was.
+- **Worth knowing:** the greyed fallback in a page's own SEO group now follows the site's
+  `titleFallback` and `titleSeparator` too, so on a site that sets either it reads
+  differently from before (and now matches the page). `contentReader().documents()`
+  entries carry a document's own `seo` when it has one.
+
 ### 0.30.1
 
 - **Breaks:** nothing. Nothing in content or on a public page changes.

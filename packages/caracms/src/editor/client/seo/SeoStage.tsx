@@ -9,7 +9,7 @@
  * address, the count on the bar's Review button, the pane's list. Never a stripe down a row's
  * side. A blank shows, greyed, what the page's head renders for it (seo-fallback.ts).
  */
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { SETTINGS_PATH } from '../../../reserved.ts';
 import type { SeoImage } from '../../../seo.ts';
 import type { Person, SeoPart } from '../../types.ts';
@@ -59,10 +59,11 @@ export function SeoStage() {
 	const settings = () => void editor.openDocument({ collection: 'settings', path: SETTINGS_PATH });
 	const siteWide = editor.site.titleFallback === 'site';
 	// The picker is choosing for this row: its image cell is ringed.
+	useEffect(() => seo.wake(), [seo]);
 	const picking = useStore(editor.view, (v) => (v.level === 'media' && v.media?.pick?.seo ? v.media.pick.seo.row : null));
 
 	return (
-		<section className={`seo${review ? ' is-review' : ''}`} aria-label="SEO" data-seo-screen="" data-seo-mode={s.mode}>
+		<section className={`seo-sheet${review ? ' is-review' : ''}`} aria-label="SEO" data-seo-screen="" data-seo-mode={s.mode}>
 			<div className="seo-head">
 				<div className="seo-head-in">
 					<div className="seo-title">

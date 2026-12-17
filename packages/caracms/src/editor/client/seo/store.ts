@@ -139,6 +139,8 @@ export interface SeoScreen {
 	leave(go?: () => void): void;
 	/** Read the listing again and rebase the edits on it. */
 	refresh(): Promise<void>;
+	/** Called by the table once it has mounted: brings the tab's kept edits back after a load straight onto the screen. */
+	wake(): void;
 }
 
 const all = new WeakMap<Editor, SeoScreen>();
@@ -507,6 +509,7 @@ export function seoFor(editor: Editor): SeoScreen {
 			await editor.refreshDocuments().catch(() => undefined);
 			rebased();
 		},
+		wake() {},
 	};
 
 	editor.seoGuard = {
@@ -531,7 +534,14 @@ export function seoFor(editor: Editor): SeoScreen {
 	editor.view.subscribe((next, previous) => {
 		if (next.level === 'seo' && !onSeoScreen(previous)) opened();
 	});
-	if (editor.view.get().level === 'seo') opened();
+	// Loaded straight onto the screen: the server rendered it with no edits (it has no tab storage),
+	// so the kept edits come back only once the page has hydrated, when the table calls `wake`.
+	let asleep = editor.view.get().level === 'seo';
+	screen.wake = () => {
+		if (!asleep) return;
+		asleep = false;
+		opened();
+	};
 	all.set(editor, screen);
 	return screen;
 }

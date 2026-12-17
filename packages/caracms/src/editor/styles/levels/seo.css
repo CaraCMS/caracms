@@ -10,7 +10,7 @@
   description, with the image beside them.
 */
 .stage.is-seo .frame{visibility:hidden}
-.seo{
+.seo-sheet{
   --seo-addr-w:216px;            /* the address column */
   --seo-img-w:100px;             /* the share image column */
   --seo-end-w:32px;              /* the row's end: revert, or the lock */
@@ -124,7 +124,7 @@ button.sthumb:hover .ov,button.sthumb:focus-visible .ov{opacity:1}
 /* Locked: someone else has the page open */
 .seorow.is-locked,.seorow.is-locked:hover{background:var(--status-locked-wash)}
 /* Review step: the table is read-only behind the pane */
-.seo.is-review .seorow:not(.is-changed){opacity:.55}
+.seo-sheet.is-review .seorow:not(.is-changed){opacity:.55}
 /* No rows match */
 .seo-none{max-width:440px;margin:var(--space-8) auto 0}
 

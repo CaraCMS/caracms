@@ -15,6 +15,8 @@ export const ALLOW_TWEAKS: Allow[] = [
 	// Arrange pages (Decision 2): the Pages tree's header gains "Arrange pages…" (and the 6px spacer after it); the older mockups' documents levels never drew it (the arrange mockup does: mockup-diff-ap.ts, ap-entry).
 	{ key: /section\.grp > div\.grp-h > button\.linkbtn\.subtle$/, kind: 'extra', reason: 'Arrange pages (Decision 2): the Pages tree header\'s "Arrange pages…"' },
 	{ key: /section\.grp > div\.grp-h > span$/, kind: 'extra', reason: 'Arrange pages: the 6px spacer after the header\'s "Arrange pages…" button' },
+	// The SEO screen: Site Settings' Default SEO lead ends with a link to the table of every page's SEO, which the frozen settings mockups predate.
+	{ root: 'side', kind: 'extra', key: /section\.set-sec > p\.lead > button\.linkbtn$/, reason: 'the SEO screen: the Default SEO section\'s lead links to "Every page\'s SEO in one table"' },
 	// An open list row's fields take its full width: no indent under the drag handle, as its image never had one.
 	{ kind: 'style', prop: /^padding-left$/, key: /div\.item-b$/, reason: "an open row's fields are inset the same each side (10px), not indented 28px under the drag handle: the indent squeezed nested fields such as a card's button" },
 	// A button's style picker has its own full-width row under the button's name.
